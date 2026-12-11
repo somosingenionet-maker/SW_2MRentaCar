@@ -23,11 +23,12 @@ const pinta = (seccionInicial?: Seccion) => renderToString(
 const texto = (h: string) => h.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 
 describe('configuración de la empresa por secciones', () => {
-  it('tiene cuatro secciones en una navegación lateral, con la cuenta de técnicos y de complementos', () => {
+  it('tiene cinco secciones en una navegación lateral, con la cuenta de técnicos, servicios y complementos', () => {
     const h = pinta();
     expect(h).toContain('role="tablist"');
-    for (const s of ['Datos de la empresa', 'Logo y color', 'Taller y técnicos', 'Complementos']) expect(texto(h)).toContain(s);
-    expect((h.match(/role="tab"/g) ?? []).length).toBe(4);
+    for (const s of ['Datos de la empresa', 'Logo y color', 'Taller y técnicos', 'Servicios del taller', 'Complementos']) expect(texto(h)).toContain(s);
+    expect((h.match(/role="tab"/g) ?? []).length).toBe(5);
+    expect(h).toMatch(/id="tab-servicios"[^>]*>[\s\S]*?>0</);
     expect(h).toMatch(/id="tab-taller"[^>]*>[\s\S]*?>2</);
     expect(h).toMatch(/id="tab-alquiler"[^>]*>[\s\S]*?>3</);
   });
@@ -56,9 +57,9 @@ describe('configuración de la empresa por secciones', () => {
     expect(texto(pinta('taller'))).toContain('+34 600 111 222');
   });
 
-  it('el pie avisa de que técnicos y complementos se guardan al momento, y no hay aviso de cambios si no se ha tocado nada', () => {
+  it('el pie avisa de que técnicos, servicios y complementos se guardan al momento, y no hay aviso de cambios si no se ha tocado nada', () => {
     const h = pinta();
-    expect(texto(h)).toContain('Los técnicos y los complementos se guardan al momento');
+    expect(texto(h)).toContain('Los técnicos, los servicios y los complementos se guardan al momento');
     expect(h).not.toContain('cambios-sin-guardar');
     expect(texto(h)).toContain('Guardar cambios');
   });

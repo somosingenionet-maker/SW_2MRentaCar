@@ -241,6 +241,16 @@ export interface Complemento {
   orden: number;
 }
 
+/** Servicio del taller con su precio, para las líneas de mano de obra de las órdenes (Empresa → Servicios del taller). */
+export interface ServicioTaller {
+  id: string;
+  nombre: string;
+  precio: number;
+  /** Si no está activo no se ofrece al crear órdenes (las que ya lo llevan no cambian). */
+  activo: boolean;
+  orden: number;
+}
+
 export type NivelCombustible = 'lleno' | 'tres_cuartos' | 'medio' | 'cuarto' | 'reserva';
 
 /** Estado del coche en el momento de entregarlo o de recibirlo de vuelta. */

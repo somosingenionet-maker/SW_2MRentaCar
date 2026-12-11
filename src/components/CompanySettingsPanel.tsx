@@ -1,10 +1,11 @@
 import React, { useState, useRef } from 'react';
 import ModalShell from './ModalShell';
-import { Upload, RotateCcw, Check, Building2, Wrench, Plus, Edit2, Trash2, Link2, Copy, MessageCircle, Ban, Palette, Package } from 'lucide-react';
+import { Upload, RotateCcw, Check, Building2, Wrench, Plus, Edit2, Trash2, Link2, Copy, MessageCircle, Ban, Palette, Package, ClipboardList } from 'lucide-react';
 import { EmpresaConfig, DEFAULT_EMPRESA_CONFIG } from '../data/empresaConfig';
 import { genId } from '../utils/id';
-import { Tecnico, Complemento } from '../types';
+import { Tecnico, Complemento, ServicioTaller } from '../types';
 import ComplementosPanel from './ComplementosPanel';
+import ServiciosPanel from './ServiciosPanel';
 import { contrastText } from '../utils/color';
 import { crearEnlaceTecnico, revocarEnlaceTecnico } from '../data/tecnicosDb';
 import { enlaceWhatsApp, mensajeEnlaceMecanico } from '../utils/tallerMecanico';
@@ -23,17 +24,23 @@ interface Props {
   onAddComplemento: (c: Complemento) => void;
   onUpdateComplemento: (c: Complemento) => void;
   onDeleteComplemento: (id: string) => void;
+  /** Servicios del taller con precio, para las líneas de mano de obra de las órdenes. */
+  servicios?: ServicioTaller[];
+  onAddServicio?: (s: ServicioTaller) => void;
+  onUpdateServicio?: (s: ServicioTaller) => void;
+  onDeleteServicio?: (id: string) => void;
   /** Sección que se abre primero (por defecto, los datos de la empresa). */
   seccionInicial?: Seccion;
   onClose: () => void;
 }
 
-export type Seccion = 'empresa' | 'apariencia' | 'taller' | 'alquiler';
+export type Seccion = 'empresa' | 'apariencia' | 'taller' | 'servicios' | 'alquiler';
 
 const SECCIONES: { id: Seccion; titulo: string; descripcion: string; icono: typeof Building2 }[] = [
   { id: 'empresa', titulo: 'Datos de la empresa', descripcion: 'Identidad, datos fiscales y contacto. Salen en los contratos y las facturas.', icono: Building2 },
   { id: 'apariencia', titulo: 'Logo y color', descripcion: 'La imagen de la empresa en la aplicación y en los documentos.', icono: Palette },
   { id: 'taller', titulo: 'Taller y técnicos', descripcion: 'Capacidad del taller y mecánicos, con su enlace personal para ver y marcar sus trabajos.', icono: Wrench },
+  { id: 'servicios', titulo: 'Servicios del taller', descripcion: 'Servicios con su precio (mano de obra, cambio de aceite, pre-ITV…) para añadirlos rápido a las órdenes.', icono: ClipboardList },
   { id: 'alquiler', titulo: 'Complementos', descripcion: 'Sillitas, baca, portabicicletas… que se pueden añadir a una reserva manual.', icono: Package },
 ];
 
@@ -52,7 +59,7 @@ const BRAND_COLORS = [
   { label: 'Negro',      value: '#111827' },
 ];
 
-export default function CompanySettingsPanel({ config, onSave, tecnicos, onAddTecnico, onUpdateTecnico, onDeleteTecnico, onEnlaceTecnico, complementos, onAddComplemento, onUpdateComplemento, onDeleteComplemento, seccionInicial = 'empresa', onClose }: Props) {
+export default function CompanySettingsPanel({ config, onSave, tecnicos, onAddTecnico, onUpdateTecnico, onDeleteTecnico, onEnlaceTecnico, complementos, onAddComplemento, onUpdateComplemento, onDeleteComplemento, servicios = [], onAddServicio = () => undefined, onUpdateServicio = () => undefined, onDeleteServicio = () => undefined, seccionInicial = 'empresa', onClose }: Props) {
   const [seccion, setSeccion] = useState<Seccion>(seccionInicial);
   const [draft, setDraft] = useState<EmpresaConfig>({ ...config });
   const [saved, setSaved] = useState(false);
@@ -150,7 +157,7 @@ export default function CompanySettingsPanel({ config, onSave, tecnicos, onAddTe
   };
 
   const handleReset = () => setDraft({ ...DEFAULT_EMPRESA_CONFIG });
-  // Datos de empresa (logo, color, capacidad...) editados y aún sin guardar. Técnicos y complementos se guardan al momento.
+  // Datos de empresa (logo, color, capacidad...) editados y aún sin guardar. Técnicos, servicios y complementos se guardan al momento.
   const hayCambios = JSON.stringify(draft) !== JSON.stringify({ ...DEFAULT_EMPRESA_CONFIG, ...config });
 
   // Derive initials for logo preview
@@ -183,7 +190,7 @@ export default function CompanySettingsPanel({ config, onSave, tecnicos, onAddTe
             )}
           </div>
           <div className="flex gap-2 items-center">
-            <span className="hidden md:block text-[11px] text-slate-400 mr-1">Los técnicos y los complementos se guardan al momento.</span>
+            <span className="hidden md:block text-[11px] text-slate-400 mr-1">Los técnicos, los servicios y los complementos se guardan al momento.</span>
             <button
               onClick={onClose}
               className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg border border-slate-200 transition"
@@ -206,7 +213,7 @@ export default function CompanySettingsPanel({ config, onSave, tecnicos, onAddTe
         <nav role="tablist" aria-label="Secciones de la configuración" className="md:w-56 shrink-0 border-b md:border-b-0 md:border-r border-slate-100 bg-slate-50/70 p-3 flex md:flex-col gap-1 overflow-x-auto">
           {SECCIONES.map(sec => {
             const Icono = sec.icono;
-            const cuenta = sec.id === 'taller' ? tecnicos.length : sec.id === 'alquiler' ? complementos.length : null;
+            const cuenta = sec.id === 'taller' ? tecnicos.length : sec.id === 'servicios' ? servicios.length : sec.id === 'alquiler' ? complementos.length : null;
             const activa = seccion === sec.id;
             return (
               <button
@@ -626,6 +633,12 @@ export default function CompanySettingsPanel({ config, onSave, tecnicos, onAddTe
             </div>
           )}
         </section>
+            </div>
+          )}
+
+          {seccion === 'servicios' && (
+            <div className="bg-white border border-slate-200 rounded-2xl" data-testid="seccion-servicios">
+              <ServiciosPanel servicios={servicios} onAdd={onAddServicio} onUpdate={onUpdateServicio} onDelete={onDeleteServicio} />
             </div>
           )}
 

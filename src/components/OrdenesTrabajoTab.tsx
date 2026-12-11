@@ -12,12 +12,14 @@ import {
   Car, User, Calendar, Gauge, Wrench, Package, AlertCircle, FileText,
   Bell, Printer, Pencil, MessageCircle, Mail, AlertTriangle, Droplets
 } from 'lucide-react';
-import { OrdenTrabajo, OTEstado, LineaOT, LineaOTTipo, Vehiculo, Cliente, EventoOT, Tecnico } from '../types';
+import { OrdenTrabajo, OTEstado, LineaOT, LineaOTTipo, Vehiculo, Cliente, EventoOT, Tecnico, ServicioTaller } from '../types';
 import { getEmpresaConfig } from '../data/empresaConfig';
 import { FLOTA_CLIENTE_ID } from '../utils/flota';
 import { formatoDuracion, formatoHorasCobradas, horasCobradas, tiempoRegistrado } from '../utils/duracionTarea';
 import TableroTaller from './TableroTaller';
 import { ChecklistFiltros } from './ChecklistFiltros';
+import { SelectorServicio } from './SelectorServicio';
+import { puedeGuardarComoServicio } from '../utils/serviciosTaller';
 import type { EstadoFiltros, FiltroId } from '../utils/filtrosAceite';
 import { FILTROS_ACEITE } from '../utils/filtrosAceite';
 import { enlaceWhatsApp, mensajeAvisoMecanico } from '../utils/tallerMecanico';
@@ -42,6 +44,10 @@ interface Props {
   filtrosOT?: Record<string, EstadoFiltros>;
   /** Marca un filtro (true = cambiado, false = no se cambió, null = quitar la marca). */
   onFiltro?: (otId: string, filtro: FiltroId, cambiado: boolean | null) => void;
+  /** Servicios del taller con precio (Empresa → Servicios del taller), para las líneas de mano de obra. */
+  servicios?: ServicioTaller[];
+  /** Guarda un servicio nuevo escrito al añadir una línea. */
+  onAddServicio?: (s: ServicioTaller) => void;
   /** Orden que debe abrirse al entrar (por ejemplo, al llegar desde una cita de la Agenda). */
   abrirId?: string | null;
   /** Se llama cuando ya se ha atendido `abrirId`, para que la app lo olvide. */
@@ -74,6 +80,8 @@ interface LineaForm {
   cantidad: number | '';
   precioUnitario: number | '';
   costoUnitario: number | '';
+  /** Solo en líneas nuevas de mano de obra: guardar lo escrito en Servicios del taller. */
+  guardarServicio?: boolean;
 }
 
 const EMPTY_LINEA: LineaForm = {
@@ -138,7 +146,7 @@ function evento(descripcion: string): EventoOT {
   return { fecha: new Date().toISOString(), descripcion };
 }
 
-export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnicos, onAdd, onUpdate, onDelete, tareasHechas = {}, duracionesTareas = {}, filtrosOT = {}, onFiltro, abrirId, onAbierta }: Props) {
+export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnicos, onAdd, onUpdate, onDelete, tareasHechas = {}, duracionesTareas = {}, filtrosOT = {}, onFiltro, servicios = [], onAddServicio, abrirId, onAbierta }: Props) {
   const [search, setSearch] = useState('');
   const [filterEstado, setFilterEstado] = useState<OTEstado | 'todas'>('todas');
   const [selected, setSelected] = useSeleccion(ordenes);
@@ -212,7 +220,14 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
       subtotal: Number(newLinea.cantidad) * Number(precio),
     };
     setFormLineas(prev => [...prev, linea]);
+    if (!esFlota) guardarComoServicio(newLinea);
     setNewLinea(EMPTY_LINEA);
+  };
+
+  // Línea de mano de obra escrita a mano con «Guardar en Servicios del taller» marcado: se añade a la lista.
+  const guardarComoServicio = (f: LineaForm) => {
+    if (!f.guardarServicio || !onAddServicio || !puedeGuardarComoServicio(servicios, f)) return;
+    onAddServicio({ id: genId('serv'), nombre: f.descripcion.trim().replace(/\s+/g, ' '), precio: Math.round(Number(f.precioUnitario) * 100) / 100, activo: true, orden: Math.max(0, ...servicios.map(s => s.orden)) + 1 });
   };
 
   const handleRemoveLinea = (id: string) => setFormLineas(prev => prev.filter(l => l.id !== id));
@@ -1239,6 +1254,10 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                         onChange={e => setEditOTNewLinea(f => ({ ...f, descripcion: e.target.value }))}
                         className="px-2 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none" />
                     </div>
+                    <SelectorServicio tipo={editOTNewLinea.tipo} descripcion={editOTNewLinea.descripcion} precioUnitario={editOTNewLinea.precioUnitario} servicios={servicios}
+                      esFlota={editFormEsFlota} guardar={!!editOTNewLinea.guardarServicio}
+                      onElegir={s => setEditOTNewLinea(f => ({ ...f, descripcion: s.nombre, precioUnitario: s.precio, cantidad: f.cantidad === '' ? 1 : f.cantidad, guardarServicio: false }))}
+                      onGuardar={v => setEditOTNewLinea(f => ({ ...f, guardarServicio: v }))} />
                     <div className={editFormEsFlota ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-3 gap-2'}>
                       <input type="number" min="1" step="1" value={editOTNewLinea.cantidad}
                         onChange={e => setEditOTNewLinea(f => ({ ...f, cantidad: e.target.value === '' ? '' : Math.max(1, Math.round(Number(e.target.value))) }))}
@@ -1268,6 +1287,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                         subtotal: Number(editOTNewLinea.cantidad) * Number(precio),
                       };
                       setEditOTLineas(prev => [...prev, linea]);
+                      if (!editFormEsFlota) guardarComoServicio(editOTNewLinea);
                       setEditOTNewLinea(EMPTY_LINEA);
                     }} className="w-full py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1">
                       <Plus size={11} /> Añadir línea
@@ -1554,6 +1574,10 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                         onChange={e => setNewLinea(l => ({ ...l, descripcion: e.target.value }))}
                         className="px-2 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none" />
                     </div>
+                    <SelectorServicio tipo={newLinea.tipo} descripcion={newLinea.descripcion} precioUnitario={newLinea.precioUnitario} servicios={servicios}
+                      esFlota={otFormEsFlota} guardar={!!newLinea.guardarServicio}
+                      onElegir={s => setNewLinea(l => ({ ...l, descripcion: s.nombre, precioUnitario: s.precio, cantidad: l.cantidad === '' ? 1 : l.cantidad, guardarServicio: false }))}
+                      onGuardar={v => setNewLinea(l => ({ ...l, guardarServicio: v }))} />
                     <div className={otFormEsFlota ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-3 gap-2'}>
                       <input type="number" min="1" step="1" placeholder={newLinea.tipo === 'mano_de_obra' ? 'Horas *' : 'Cantidad *'} value={newLinea.cantidad}
                         onChange={e => setNewLinea(l => ({ ...l, cantidad: e.target.value === '' ? '' : Math.max(1, Math.round(Number(e.target.value))) }))}

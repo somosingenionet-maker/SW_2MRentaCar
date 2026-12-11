@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useState, useEffect, useMemo, useCallback } from
 import { kilometrajeTrasIngreso } from './utils/kilometraje';
 import { contrastText } from './utils/color';
 import { genId } from './utils/id';
-import { Complemento, Vehiculo, Cliente, Reserva, Alerta, NotificacionCliente, InteraccionCliente, AlertaTipo, Usuario, Factura, ModuloId, OrdenTrabajo, Tecnico, Cita, SolicitudReserva, InvitacionCliente } from './types';
+import { ServicioTaller, Complemento, Vehiculo, Cliente, Reserva, Alerta, NotificacionCliente, InteraccionCliente, AlertaTipo, Usuario, Factura, ModuloId, OrdenTrabajo, Tecnico, Cita, SolicitudReserva, InvitacionCliente } from './types';
 import { getSessionUsuario, signOut } from './lib/auth';
 import { supabase } from './lib/supabase';
 import LoginScreenReset from './components/ResetPasswordScreen';
@@ -77,6 +77,8 @@ export default function App() {
   const [filtrosOT, setFiltrosOT] = useState<Record<string, EstadoFiltros>>({});
   // Catálogo de complementos de alquiler (sillitas, baca...), editable en Empresa.
   const [complementos, setComplementos] = useState<Complemento[]>([]);
+  // Catálogo de servicios del taller con precio (mano de obra, cambio de aceite…), editable en Empresa.
+  const [servicios, setServicios] = useState<ServicioTaller[]>([]);
   // Orden que Taller debe abrir al entrar (al llegar desde una cita de la Agenda).
   const [otAAbrir, setOtAAbrir] = useState<string | null>(null);
 
@@ -114,6 +116,7 @@ export default function App() {
     fetchAll<OrdenTrabajo>('ordenes_trabajo').then(setOrdenesTrabajo).catch(log('órdenes de trabajo'));
     fetchTecnicos().then(setTecnicos).catch(log('técnicos'));
     fetchAll<Complemento>('complementos').then(setComplementos).catch(log('complementos'));
+    fetchAll<ServicioTaller>('servicios_taller').then(setServicios).catch(log('servicios del taller'));
     fetchTareasTaller().then(t => { setTareasHechas(t.hechas); setDuracionesTareas(t.duraciones); }).catch(log('tareas de los mecánicos'));
     fetchFiltros().then(setFiltrosOT).catch(log('filtros del cambio de aceite'));
     fetchAll<Cita>('citas').then(setCitas).catch(log('citas'));
@@ -126,7 +129,7 @@ export default function App() {
   useEffect(() => {
     if (!currentUser) {
       setVehiculos([]); setClientes([]); setReservas([]);
-      setAlertas([]); setNotificaciones([]); setFacturas([]); setOrdenesTrabajo([]); setTecnicos([]); setCitas([]); setSolicitudes([]); setInvitaciones([]); setFirmasVigentes({}); setTareasHechas({}); setDuracionesTareas({}); setFiltrosOT({}); setComplementos([]);
+      setAlertas([]); setNotificaciones([]); setFacturas([]); setOrdenesTrabajo([]); setTecnicos([]); setCitas([]); setSolicitudes([]); setInvitaciones([]); setFirmasVigentes({}); setTareasHechas({}); setDuracionesTareas({}); setFiltrosOT({}); setComplementos([]); setServicios([]);
       return;
     }
     cargarTodo();
@@ -570,6 +573,21 @@ export default function App() {
     deleteOne('complementos', id).catch(fallo('eliminar el complemento'));
   }, [fallo]);
 
+  const handleAddServicio = useCallback((s: ServicioTaller) => {
+    setServicios(prev => [...prev, s]);
+    upsertOne('servicios_taller', s).catch(fallo('guardar el servicio'));
+  }, [fallo]);
+
+  const handleUpdateServicio = useCallback((s: ServicioTaller) => {
+    setServicios(prev => prev.map(x => x.id === s.id ? s : x));
+    upsertOne('servicios_taller', s).catch(fallo('actualizar el servicio'));
+  }, [fallo]);
+
+  const handleDeleteServicio = useCallback((id: string) => {
+    setServicios(prev => prev.filter(x => x.id !== id));
+    deleteOne('servicios_taller', id).catch(fallo('eliminar el servicio'));
+  }, [fallo]);
+
   const handleAddCita = useCallback((c: Cita) => {
     setCitas(prev => [...prev, c]);
     upsertOne('citas', c).catch(fallo('guardar la cita'));
@@ -923,6 +941,8 @@ export default function App() {
             duracionesTareas={duracionesTareas}
             filtrosOT={filtrosOT}
             onFiltro={handleFiltroOT}
+            servicios={servicios}
+            onAddServicio={handleAddServicio}
             abrirId={otAAbrir}
             onAbierta={() => setOtAAbrir(null)}
           />
@@ -1022,6 +1042,10 @@ export default function App() {
           onAddComplemento={handleAddComplemento}
           onUpdateComplemento={handleUpdateComplemento}
           onDeleteComplemento={handleDeleteComplemento}
+          servicios={servicios}
+          onAddServicio={handleAddServicio}
+          onUpdateServicio={handleUpdateServicio}
+          onDeleteServicio={handleDeleteServicio}
           onClose={() => setSettingsOpen(false)}
         />
       )}
