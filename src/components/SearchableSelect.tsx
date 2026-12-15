@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { ChevronDown, Search, X } from 'lucide-react';
+import { coincideOpcion } from '../utils/opcionesOrden';
 
 /** Una opción del desplegable. `sublabel` se muestra en gris bajo el label principal. */
 interface SelectOption {
@@ -15,6 +16,8 @@ interface SearchableSelectProps {
   placeholder?: string;
   emptyMessage?: string;
   required?: boolean;
+  /** Enseña la «x» para quitar lo elegido (por defecto sí). Sin ella, solo se puede cambiar por otra opción. */
+  limpiable?: boolean;
 }
 
 export default function SearchableSelect({
@@ -24,6 +27,7 @@ export default function SearchableSelect({
   placeholder = 'Seleccionar...',
   emptyMessage = 'Sin resultados',
   required,
+  limpiable = true,
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -32,11 +36,7 @@ export default function SearchableSelect({
 
   const selected = options.find(o => o.value === value);
 
-  const filtered = query.trim()
-    ? options.filter(o =>
-        `${o.label} ${o.sublabel ?? ''}`.toLowerCase().includes(query.toLowerCase())
-      )
-    : options;
+  const filtered = query.trim() ? options.filter(o => coincideOpcion(o, query)) : options;
 
   useEffect(() => {
     if (open) setTimeout(() => inputRef.current?.focus(), 50);
@@ -87,7 +87,7 @@ export default function SearchableSelect({
           ) : placeholder}
         </span>
         <span className="flex items-center gap-1 shrink-0">
-          {value && (
+          {value && limpiable && (
             <span
               onClick={e => { e.stopPropagation(); onChange(''); }}
               className="text-slate-300 hover:text-slate-500 transition cursor-pointer"
@@ -110,6 +110,11 @@ export default function SearchableSelect({
               type="text"
               value={query}
               onChange={e => setQuery(e.target.value)}
+              onKeyDown={e => {
+                // Enter elige el primer resultado (sin enviar el formulario) y Escape cierra la lista.
+                if (e.key === 'Enter') { e.preventDefault(); if (filtered[0]) handleSelect(filtered[0].value); }
+                else if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); setQuery(''); }
+              }}
               placeholder="Buscar..."
               className="flex-1 text-sm outline-none bg-transparent placeholder-slate-400"
             />

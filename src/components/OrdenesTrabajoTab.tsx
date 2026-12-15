@@ -19,6 +19,8 @@ import { formatoDuracion, formatoHorasCobradas, horasCobradas, tiempoRegistrado 
 import TableroTaller from './TableroTaller';
 import { ChecklistFiltros } from './ChecklistFiltros';
 import { SelectorServicio } from './SelectorServicio';
+import SearchableSelect from './SearchableSelect';
+import { opcionesClienteOrden, opcionesVehiculoOrden } from '../utils/opcionesOrden';
 import { puedeGuardarComoServicio } from '../utils/serviciosTaller';
 import type { EstadoFiltros, FiltroId } from '../utils/filtrosAceite';
 import { FILTROS_ACEITE } from '../utils/filtrosAceite';
@@ -1054,18 +1056,19 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                       <p className="text-[11px] text-slate-400 mt-1">El vehículo ya entró al taller y no se puede cambiar. Si te equivocaste, cancela esta orden y crea otra.</p>
                     </>
                   ) : (
-                  <select value={editForm.vehiculoId}
-                    onChange={e => {
-                      const vehId = e.target.value;
+                  <SearchableSelect
+                    options={opcionesVehiculoOrden(vehiculos, clientes)}
+                    value={editForm.vehiculoId}
+                    onChange={vehId => {
+                      if (!vehId) return; // la orden siempre lleva vehículo: la X de «quitar» no se usa aquí
                       const veh = vehiculos.find(v => v.id === vehId);
                       const dueno = clientes.find(c => c.vehiculosAsociados?.includes(vehId));
                       setEditForm(f => ({ ...f, vehiculoId: vehId, clienteId: veh?.esFlotaAlquiler ? FLOTA_CLIENTE_ID : (dueno?.id ?? '') }));
                     }}
-                    className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
-                    {vehiculos.map(v => (
-                      <option key={v.id} value={v.id}>{v.marca} {v.modelo} · {v.matricula}{v.esFlotaAlquiler ? ' (Flota propia)' : ''}</option>
-                    ))}
-                  </select>
+                    placeholder="Buscar vehículo por matrícula, marca o dueño…"
+                    emptyMessage="Ningún vehículo coincide"
+                    limpiable={false}
+                  />
                   )}
                 </div>
 
@@ -1088,12 +1091,13 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                       </div>
                     );
                     return (
-                      <select value={editForm.clienteId}
-                        onChange={e => setEditForm(f => ({ ...f, clienteId: e.target.value }))}
-                        className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
-                        <option value="">Seleccionar cliente...</option>
-                        {clientes.map(c => <option key={c.id} value={c.id}>{c.nombre} {c.apellidos}</option>)}
-                      </select>
+                      <SearchableSelect
+                        options={opcionesClienteOrden(clientes)}
+                        value={editForm.clienteId}
+                        onChange={clienteId => setEditForm(f => ({ ...f, clienteId }))}
+                        placeholder="Buscar cliente por nombre, documento o teléfono…"
+                        emptyMessage="Ningún cliente coincide"
+                      />
                     );
                   })()}
                 </div>
@@ -1362,28 +1366,18 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                 {/* Vehículo */}
                 <div>
                   <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Vehículo *</label>
-                  <select
+                  <SearchableSelect
+                    options={opcionesVehiculoOrden(vehiculos, clientes)}
                     value={otForm.vehiculoId}
-                    onChange={e => {
-                      const vehId = e.target.value;
+                    onChange={vehId => {
                       const veh = vehiculos.find(v => v.id === vehId);
                       const dueno = clientes.find(c => c.vehiculosAsociados?.includes(vehId));
                       setOTForm(f => ({ ...f, vehiculoId: vehId, clienteId: veh?.esFlotaAlquiler ? FLOTA_CLIENTE_ID : (dueno?.id ?? '') }));
                     }}
-                    className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    placeholder="Buscar vehículo por matrícula, marca o dueño…"
+                    emptyMessage="Ningún vehículo coincide"
                     required
-                  >
-                    <option value="">Seleccionar vehículo...</option>
-                    {vehiculos.map(v => {
-                      const dueno = clientes.find(c => c.vehiculosAsociados?.includes(v.id));
-                      const sufijo = v.esFlotaAlquiler ? ' (Flota propia)' : dueno ? ` (${dueno.nombre} ${dueno.apellidos})` : '';
-                      return (
-                        <option key={v.id} value={v.id}>
-                          {v.marca} {v.modelo} · {v.matricula}{sufijo}
-                        </option>
-                      );
-                    })}
-                  </select>
+                  />
                 </div>
 
                 {/* Cliente */}
@@ -1409,17 +1403,14 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                       );
                     }
                     return (
-                      <select
+                      <SearchableSelect
+                        options={opcionesClienteOrden(clientes)}
                         value={otForm.clienteId}
-                        onChange={e => setOTForm(f => ({ ...f, clienteId: e.target.value }))}
-                        className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        onChange={clienteId => setOTForm(f => ({ ...f, clienteId }))}
+                        placeholder="Buscar cliente por nombre, documento o teléfono…"
+                        emptyMessage="Ningún cliente coincide"
                         required
-                      >
-                        <option value="">Seleccionar cliente...</option>
-                        {clientes.map(c => (
-                          <option key={c.id} value={c.id}>{c.nombre} {c.apellidos}</option>
-                        ))}
-                      </select>
+                      />
                     );
                   })()}
                 </div>
