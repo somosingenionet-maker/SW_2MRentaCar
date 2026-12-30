@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, BellOff, Check, ChevronDown, ChevronUp, Clock, Droplets, Gauge, RefreshCw, Wrench, Package, StickyNote, WifiOff } from 'lucide-react';
 import {
-  ETIQUETA_ESTADO_TALLER, descripcionVehiculo, formatoIngreso, haceCuanto, ordenarParaMecanico, ordenesNuevas, progresoMecanico, revisarKmSalida,
+  ETIQUETA_ESTADO_TALLER, descripcionVehiculo, formatoIngreso, haceCuanto, ordenarParaMecanico, ordenesNuevas, progresoMecanico, revisarKmSalida, faltaKmEntrada,
   type OrdenMecanico, type PaginaMecanico,
 } from '../utils/tallerMecanico';
 import { formatDate } from '../utils/dateFormat';
@@ -216,6 +216,7 @@ export default function TallerMecanico({ token }: { token: string }) {
             onFiltro={(filtro, cambiado) => void enviar(`f-${filtro}`, { accion: 'filtro', otId: o.id, filtro, cambiado })}
             onAceite={activo => void enviar(`a-${o.id}`, { accion: 'aceite', otId: o.id, activo })}
             onProximo={(fecha, km) => void enviar(`p-${o.id}`, { accion: 'proximo', otId: o.id, fecha, ...(km != null ? { km } : {}) })}
+            onKmEntrada={km => void enviar(`k-${o.id}`, { accion: 'km_entrada', otId: o.id, km })}
             onEmpezar={() => void enviar(`e-${o.id}`, { accion: 'empezar', otId: o.id })}
             onListo={async km => {
               // Primero se abre el paso de los kilómetros; con ellos se marca como listo (si falla, el paso sigue abierto).
@@ -255,6 +256,8 @@ interface TarjetaProps {
   onAceite?: (activo: boolean) => void;
   /** Fecha del próximo cambio de aceite (AAAA-MM-DD): rellena la ficha del vehículo. */
   onProximo?: (fecha: string, km?: number) => void;
+  /** Anota los km con los que llegó el coche, cuando faltan en la orden. */
+  onKmEntrada?: (km: number) => void;
   onEmpezar: () => void;
   /** Sin `km` abre el paso para anotarlos; con `km` (los del coche al terminar) lo marca como listo. */
   onListo: (km?: number) => void;
@@ -264,7 +267,7 @@ interface TarjetaProps {
   onEnviarNota: () => void;
 }
 
-export function Tarjeta({ orden: o, color, ahora, abierta, nueva, ocupado, nota, confirmandoListo, onAbrir, onTarea, onFiltro, onAceite, onProximo, onEmpezar, onListo, onCancelarListo, onReabrir, onNota, onEnviarNota }: TarjetaProps) {
+export function Tarjeta({ orden: o, color, ahora, abierta, nueva, ocupado, nota, confirmandoListo, onAbrir, onTarea, onFiltro, onAceite, onProximo, onKmEntrada, onEmpezar, onListo, onCancelarListo, onReabrir, onNota, onEnviarNota }: TarjetaProps) {
   const { hechas, total } = progresoMecanico(o);
   const pct = total > 0 ? Math.round((hechas / total) * 100) : 0;
   const bloqueado = ocupado !== null;
@@ -283,6 +286,10 @@ export function Tarjeta({ orden: o, color, ahora, abierta, nueva, ocupado, nota,
   // Kilómetros del coche al terminar: se piden al marcarlo como listo.
   const [kmFinal, setKmFinal] = useState('');
   const salida = revisarKmSalida(kmFinal, o.kilometraje);
+  // Km de entrada que faltan en la orden.
+  const [kmLlegada, setKmLlegada] = useState('');
+  const llegada = revisarKmSalida(kmLlegada, null);
+  const sinKm = faltaKmEntrada(o);
   // Todas las tareas marcadas y el coche aún no está listo: se le recuerda al mecánico el último paso.
   const todoHecho = total > 0 && hechas === total && o.estado !== 'listo';
 
@@ -293,6 +300,7 @@ export function Tarjeta({ orden: o, color, ahora, abierta, nueva, ocupado, nota,
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xl font-black font-mono tracking-wide text-slate-900">{o.vehiculo.matricula ?? '—'}</span>
             <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${COLOR_ESTADO[o.estado]}`}>{ETIQUETA_ESTADO_TALLER[o.estado]}</span>
+            {sinKm && <span data-testid="chip-falta-km" className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">Falta el km</span>}
             {nueva && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full text-white" style={{ backgroundColor: color }}>Nuevo</span>}
           </div>
           <p className="text-sm font-semibold text-slate-700 mt-0.5">{descripcionVehiculo(o.vehiculo)}</p>
@@ -310,10 +318,27 @@ export function Tarjeta({ orden: o, color, ahora, abierta, nueva, ocupado, nota,
 
       {abierta && (
         <div className="px-4 pb-4 space-y-4 border-t border-slate-100 pt-3">
+          {sinKm && (
+            <form data-testid="paso-km-entrada" noValidate className="p-3 rounded-xl bg-rose-50 border-2 border-rose-200 space-y-2"
+              onSubmit={e => { e.preventDefault(); if (llegada.km != null && !bloqueado) onKmEntrada?.(llegada.km); }}>
+              <label htmlFor={`km-llegada-${o.id}`} className="block text-sm font-bold text-slate-800 flex items-center gap-1.5"><Gauge className="w-4 h-4 text-rose-600" /> Anota los km con los que llegó</label>
+              <p className="text-xs text-slate-600">No se anotaron al recibir el coche.</p>
+              <div className="flex gap-2">
+                <input id={`km-llegada-${o.id}`} data-testid="km-llegada" type="text" inputMode="numeric" autoComplete="off" value={kmLlegada} onChange={e => setKmLlegada(e.target.value)} placeholder="Ej.: 85000"
+                  className="min-w-0 flex-1 min-h-[48px] px-3 border-2 border-slate-200 rounded-xl bg-white text-lg font-mono focus:outline-none focus:border-rose-400" />
+                <button type="submit" data-testid="guardar-km-llegada" disabled={bloqueado || !onKmEntrada || llegada.km == null}
+                  className="shrink-0 px-4 min-h-[48px] rounded-xl text-sm font-extrabold text-white bg-blue-600 disabled:bg-slate-300 cursor-pointer disabled:cursor-not-allowed">
+                  {llegada.km == null ? 'Guardar' : `Guardar ${llegada.km.toLocaleString('es-ES')} km`}
+                </button>
+              </div>
+              {llegada.error && <p role="alert" className="text-xs font-semibold text-rose-700">{llegada.error}</p>}
+            </form>
+          )}
+
           <dl className="grid grid-cols-2 gap-2 text-xs">
             <div><dt className="text-slate-400 font-semibold">Orden</dt><dd className="font-bold text-slate-700">{o.numero}</dd></div>
             <div><dt className="text-slate-400 font-semibold">Ingreso al taller</dt><dd className="font-bold text-slate-700">{formatoIngreso(o.ingreso ?? o.recepcion)}</dd></div>
-            {o.kilometraje != null && <div><dt className="text-slate-400 font-semibold flex items-center gap-1"><Gauge className="w-3 h-3" /> Kilometraje</dt><dd className="font-bold text-slate-700">{o.kilometraje.toLocaleString('es-ES')} km</dd></div>}
+            {!!o.kilometraje && <div><dt className="text-slate-400 font-semibold flex items-center gap-1"><Gauge className="w-3 h-3" /> Kilometraje</dt><dd className="font-bold text-slate-700">{o.kilometraje.toLocaleString('es-ES')} km</dd></div>}
             {o.fechaEstimadaEntrega && <div><dt className="text-slate-400 font-semibold">Entrega prevista</dt><dd className="font-bold text-slate-700">{formatDate(o.fechaEstimadaEntrega)}</dd></div>}
             {o.actualizada && <div className="col-span-2"><dt className="text-slate-400 font-semibold">Última novedad</dt><dd className="font-bold text-slate-700">{haceCuanto(o.actualizada, ahora)}</dd></div>}
           </dl>

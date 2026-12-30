@@ -5,7 +5,7 @@
 //   POST {token, accion, otId, ...} → acciones del mecánico sobre SUS órdenes:
 //        tarea (lineaId, hecha, duracion en minutos) · filtro (cambio de aceite: filtro, cambiado) ·
 //        aceite (activo: marca o quita «es un cambio de aceite») · proximo (fecha y km del próximo cambio de aceite) ·
-//        empezar · listo (km: los que tiene el coche al terminar) · reabrir · nota (texto).
+//        km_entrada (km, solo si faltan en la orden) · empezar · listo (km: los que tiene el coche al terminar) · reabrir · nota (texto).
 //
 // Pública a propósito (verify_jwt=false): el mecánico entra desde el móvil sin cuenta. La
 // seguridad está en el token (256 bits aleatorios; en la BD solo está su hash SHA-256, el enlace
@@ -118,6 +118,14 @@ Deno.serve(async (req: Request) => {
           const km = b.km == null ? null : b.km;
           if (km !== null && (!Number.isInteger(km) || km < 0 || km > 2_000_000)) return json({ error: 'cuerpo_invalido' }, 400);
           const { data, error } = await admin.rpc('taller_ot_aceite_proximo', { p_ot: otId, p_tecnico: tec.nombre, p_fecha: b.fecha, p_km: km });
+          if (error) throw error;
+          hecho = data === true;
+          break;
+        }
+        case 'km_entrada': {
+          // Km con los que llegó el coche, cuando no se anotaron al recibirlo.
+          if (!Number.isInteger(b.km) || (b.km as number) <= 0 || (b.km as number) > 2_000_000) return json({ error: 'cuerpo_invalido' }, 400);
+          const { data, error } = await admin.rpc('taller_ot_km_entrada', { p_ot: otId, p_tecnico: tec.nombre, p_km: b.km });
           if (error) throw error;
           hecho = data === true;
           break;

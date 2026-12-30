@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { Tarjeta } from './components/TallerMecanico';
-import { revisarKmSalida, type OrdenMecanico } from './utils/tallerMecanico';
+import { faltaKmEntrada, revisarKmSalida, type OrdenMecanico } from './utils/tallerMecanico';
 
 const base: OrdenMecanico = {
   id: 'ot1', numero: 'OT-2026-001', estado: 'recibido', recepcion: '2026-10-30', fechaEstimadaEntrega: '2026-11-02', kilometraje: 120500,
@@ -135,5 +135,25 @@ describe('kilómetros al terminar', () => {
     expect(r.km).toBe(1205000);
     expect(r.aviso).toContain('más que al entrar');
     expect(revisarKmSalida('50', 0)).toEqual({ km: 50, error: '', aviso: '' });
+  });
+});
+
+describe('km de entrada que faltan', () => {
+  it('se piden si la orden no los tiene (0 o vacío) y el coche sigue en trabajo', () => {
+    for (const kilometraje of [0, null, undefined]) {
+      expect(faltaKmEntrada({ estado: 'recibido', kilometraje })).toBe(true);
+      expect(faltaKmEntrada({ estado: 'en_reparacion', kilometraje })).toBe(true);
+      expect(faltaKmEntrada({ estado: 'listo', kilometraje })).toBe(false);
+    }
+    expect(faltaKmEntrada({ estado: 'recibido', kilometraje: 120500 })).toBe(false);
+  });
+  it('la tarjeta avisa cerrada y abierta; con km anotados no', () => {
+    expect(texto(pinta({ kilometraje: 0 }, { abierta: false }))).toContain('Falta el km');
+    const h = pinta({ kilometraje: 0 });
+    expect(texto(h)).toContain('Anota los km con los que llegó');
+    expect(texto(h)).not.toContain('0 km');
+    expect(h).toContain('data-testid="km-llegada"');
+    expect(pinta()).not.toContain('paso-km-entrada');
+    expect(pinta()).not.toContain('chip-falta-km');
   });
 });

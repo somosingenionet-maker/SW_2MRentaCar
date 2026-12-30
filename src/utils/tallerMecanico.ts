@@ -64,6 +64,9 @@ export function revisarKmSalida(texto: string, entrada: number | null | undefine
   return { km, error: '', aviso: entrada && km - entrada > KM_SALTO_AVISO ? `Son ${miles(km - entrada)} km más que al entrar. Revisa que esté bien.` : '' };
 }
 
+/** No se anotaron los km al recibir el coche y aún se está trabajando en él: se le piden al mecánico. */
+export const faltaKmEntrada = (o: Pick<OrdenMecanico, 'estado' | 'kilometraje'>): boolean => o.estado !== 'listo' && !o.kilometraje;
+
 /** Tareas hechas y totales de una orden del mecánico. */
 export function progresoMecanico(o: Pick<OrdenMecanico, 'tareas'>): { hechas: number; total: number } {
   return { hechas: o.tareas.filter(t => t.hecha).length, total: o.tareas.length };
