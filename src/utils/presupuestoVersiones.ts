@@ -1,10 +1,11 @@
-import type { Cliente, ContenidoPresupuesto, LineaOT, OrdenTrabajo, PresupuestoGuardado, Vehiculo } from '../types';
+import type { ContenidoPresupuesto, LineaOT, OrdenTrabajo, PresupuestoGuardado } from '../types';
+import type { ClienteVisible, VehiculoVisible } from './contactoOT';
 import type { EmpresaConfig } from '../data/empresaConfig';
 import { fmt2 } from './moneda';
 
 /** Lo que se congela de una orden: todo lo que sale en el presupuesto impreso. El coste interno del taller no se copia. */
 export function contenidoPresupuesto(
-  ot: OrdenTrabajo, cliente: Cliente | undefined, vehiculo: Vehiculo | undefined,
+  ot: OrdenTrabajo, cliente: ClienteVisible | undefined, vehiculo: VehiculoVisible | undefined,
   empresa: Pick<EmpresaConfig, 'nombre' | 'ciudad' | 'correo' | 'telefono' | 'web' | 'direccionFiscal'>,
 ): ContenidoPresupuesto {
   return {

@@ -257,6 +257,24 @@ export default function App() {
     upsertOne('clientes', nuevo).catch(fallo('guardar el cliente'));
   }, [fallo]);
 
+  // Presupuesto aprobado de alguien sin registrar: hay que esperar a que se guarden, porque la orden va a apuntar a ellos.
+  const handleRegistrarDatos = useCallback(async ({ cliente, vehiculo }: { cliente?: Cliente; vehiculo?: Vehiculo }) => {
+    try {
+      if (vehiculo) {
+        await upsertVehiculo(vehiculo);
+        setVehiculos(prev => [...prev, vehiculo]);
+      }
+      if (cliente) {
+        await upsertOne('clientes', cliente);
+        setClientes(prev => (prev.some(c => c.id === cliente.id) ? prev.map(c => c.id === cliente.id ? cliente : c) : [...prev, cliente]));
+      }
+      return true;
+    } catch (error) {
+      fallo('registrar el cliente y el vehículo')(error);
+      return false;
+    }
+  }, [fallo]);
+
   const handleUpdateCliente = useCallback((editado: Cliente) => {
     setClientes(prev => prev.map(c => c.id === editado.id ? editado : c));
     upsertOne('clientes', editado).catch(fallo('actualizar el cliente'));
@@ -287,7 +305,7 @@ export default function App() {
 
   // Cuando un vehículo entra en el taller o se entrega/devuelve en un alquiler, su ficha sube al
   // kilometraje registrado (nunca baja).
-  const sincronizarKilometraje = useCallback((vehiculoId: string, km: number) => {
+  const sincronizarKilometraje = useCallback((vehiculoId: string | undefined, km: number) => {
     const veh = vehiculos.find(v => v.id === vehiculoId);
     if (!veh) return;
     const nuevo = kilometrajeTrasIngreso(veh.kilometraje, km);
@@ -957,6 +975,7 @@ export default function App() {
             onGuardarPresupuesto={handleGuardarPresupuesto}
             abrirId={otAAbrir}
             onAbierta={() => setOtAAbrir(null)}
+            onRegistrarDatos={handleRegistrarDatos}
           />
         )}
 

@@ -25,7 +25,7 @@ export function mensajePresupuesto(d: {
   ot: Pick<OrdenTrabajo, 'numero' | 'lineas' | 'subtotal' | 'totalIva' | 'total' | 'ivaPct'>;
   empresa: { nombre: string; telefono: string };
 }): string {
-  const coche = d.vehiculo ? `${d.vehiculo.marca} ${d.vehiculo.modelo}${d.vehiculo.matricula ? ` (${d.vehiculo.matricula})` : ''}`.replace(/\s+/g, ' ') : 'su vehículo';
+  const coche = d.vehiculo ? `${d.vehiculo.marca} ${d.vehiculo.modelo}`.trim().replace(/\s+/g, ' ') + (d.vehiculo.matricula ? ` (${d.vehiculo.matricula})` : '') : 'su vehículo';
   const lineas = d.ot.lineas.map(l => `• ${l.descripcion}${l.cantidad !== 1 ? ` × ${l.cantidad}` : ''}: ${fmt2(l.subtotal)} €`);
   return [
     `Hola ${d.cliente?.nombre ?? ''},`.replace(/ ,$/, ','),

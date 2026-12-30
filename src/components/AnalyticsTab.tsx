@@ -200,6 +200,7 @@ export default function AnalyticsTab({ ordenesTrabajo, clientes, reservas, vehic
   const clienteStats = useMemo(() => {
     const map: Record<string, { visitas: number; facturado: number }> = {};
     ordenesTrabajo.filter(ot => ot.estado === 'entregado' && ot.clienteId !== FLOTA_CLIENTE_ID).forEach(ot => {
+      if (!ot.clienteId) return;
       if (!map[ot.clienteId]) map[ot.clienteId] = { visitas: 0, facturado: 0 };
       map[ot.clienteId].visitas++;
       map[ot.clienteId].facturado += ot.total;

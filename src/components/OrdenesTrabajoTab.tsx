@@ -12,7 +12,7 @@ import {
   Car, User, Calendar, Gauge, Wrench, Package, AlertCircle, FileText,
   Bell, Printer, Pencil, MessageCircle, Mail, AlertTriangle, Droplets
 } from 'lucide-react';
-import { OrdenTrabajo, OTEstado, LineaOT, LineaOTTipo, Vehiculo, Cliente, EventoOT, Tecnico, ServicioTaller, PresupuestoGuardado } from '../types';
+import { OrdenTrabajo, OTEstado, LineaOT, LineaOTTipo, Vehiculo, Cliente, EventoOT, Tecnico, ServicioTaller, PresupuestoGuardado, ContactoPresupuesto, Cliente as ClienteNuevo, Vehiculo as VehiculoNuevo } from '../types';
 import { getEmpresaConfig } from '../data/empresaConfig';
 import { FLOTA_CLIENTE_ID } from '../utils/flota';
 import { formatoDuracion, formatoHorasCobradas, horasCobradas, tiempoRegistrado } from '../utils/duracionTarea';
@@ -20,6 +20,9 @@ import TableroTaller from './TableroTaller';
 import { ChecklistFiltros } from './ChecklistFiltros';
 import { SelectorServicio } from './SelectorServicio';
 import SearchableSelect from './SearchableSelect';
+import ContactoRapidoFields from './ContactoRapidoFields';
+import RegistrarDatosModal from './RegistrarDatosModal';
+import { clienteDeOT, limpiarContacto, pendienteDeRegistrar, vehiculoDeOT, type Registro } from '../utils/contactoOT';
 import { opcionesClienteOrden, opcionesVehiculoOrden } from '../utils/opcionesOrden';
 import { cambiarTipoLinea, precioManoDeObra, puedeGuardarComoServicio } from '../utils/serviciosTaller';
 import type { EstadoFiltros, FiltroId } from '../utils/filtrosAceite';
@@ -60,6 +63,8 @@ interface Props {
   abrirId?: string | null;
   /** Se llama cuando ya se ha atendido `abrirId`, para que la app lo olvide. */
   onAbierta?: () => void;
+  /** Guarda el cliente y el vehículo de un presupuesto sin registrar. Devuelve false si no se pudo. */
+  onRegistrarDatos?: (datos: { cliente?: ClienteNuevo; vehiculo?: VehiculoNuevo }) => Promise<boolean>;
 }
 
 const ESTADO_META: Record<OTEstado, { label: string; color: string; bg: string }> = {
@@ -111,6 +116,9 @@ interface OTForm {
   tecnicoAsignado: string;
   notas: string;
   ivaPct: number;
+  /** Presupuesto sin registrar cliente ni vehículo: solo los datos de contacto. */
+  sinRegistrar?: boolean;
+  contacto?: ContactoPresupuesto;
   /** Solo al crear: la orden es un cambio de aceite y lleva el check list de filtros. */
   esCambioAceite?: boolean;
 }
@@ -142,6 +150,7 @@ function BadgeEstado({ estado, presupuestoEstado, presupuestoAprobado, notificac
 }) {
   const m = ESTADO_META[estado];
   const presupuestoEnviado = presupuestoEstado === 'enviado';
+  if (estado === 'presupuesto' && presupuestoAprobado) return <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-teal-700">Aprobado</span>;
   if (estado === 'presupuesto' && presupuestoEstado === 'enviado') return <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-100 text-green-700">Enviado</span>;
   if (estado === 'recibido' && presupuestoAprobado) return <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-teal-700">Aprobado</span>;
   if (estado === 'recibido' && presupuestoEnviado) return <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">Presupuesto enviado</span>;
@@ -154,7 +163,7 @@ function evento(descripcion: string): EventoOT {
   return { fecha: new Date().toISOString(), descripcion };
 }
 
-export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnicos, onAdd, onUpdate, onDelete, tareasHechas = {}, duracionesTareas = {}, filtrosOT = {}, onFiltro, servicios = [], onAddServicio, presupuestosGuardados = [], onGuardarPresupuesto, abrirId, onAbierta }: Props) {
+export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnicos, onAdd, onUpdate, onDelete, tareasHechas = {}, duracionesTareas = {}, filtrosOT = {}, onFiltro, servicios = [], onAddServicio, presupuestosGuardados = [], onGuardarPresupuesto, abrirId, onAbierta, onRegistrarDatos }: Props) {
   const [search, setSearch] = useState('');
   const [filterEstado, setFilterEstado] = useState<OTEstado | 'todas'>('todas');
   const [selected, setSelected] = useSeleccion(ordenes);
@@ -183,6 +192,8 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
   const [editOTEditingLineaId, setEditOTEditingLineaId] = useState<string | null>(null);
   const [editOTEditLineaForm, setEditOTEditLineaForm] = useState<LineaForm>(EMPTY_LINEA);
   const [editOTNewLinea, setEditOTNewLinea] = useState<LineaForm>(EMPTY_LINEA);
+  /** Qué hacer con un presupuesto sin registrar cuando se completen sus datos (null = ventana cerrada). */
+  const [registro, setRegistro] = useState<{ aprobar: boolean; recibir: boolean } | null>(null);
   const [recepcionModal, setRecepcionModal] = useState<{ km: number | ''; fechaEst: string; tecnico: string } | null>(null);
 
   // Una línea nueva es de mano de obra y sale con su precio por hora ya puesto (se puede cambiar en la línea).
@@ -194,8 +205,8 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
     return ordenes
       .filter(ot => {
         if (filterEstado !== 'todas' && ot.estado !== filterEstado) return false;
-        const veh = vehiculos.find(v => v.id === ot.vehiculoId);
-        const cli = clientes.find(c => c.id === ot.clienteId);
+        const veh = vehiculoDeOT(ot, vehiculos);
+        const cli = clienteDeOT(ot, clientes);
         const cliNombre = ot.clienteId === FLOTA_CLIENTE_ID ? 'flota propia' : `${cli?.nombre ?? ''} ${cli?.apellidos ?? ''}`;
         return (
           ot.numero.toLowerCase().includes(term) ||
@@ -270,8 +281,10 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
     e.preventDefault();
     const esPresupuesto = createTipo === 'presupuesto';
     const kmRequerido = !esPresupuesto && otForm.kilometrajeEntrada === '';
-    if (!otForm.vehiculoId || !otForm.clienteId || !otForm.descripcionProblema || kmRequerido) {
-      setFormError(esPresupuesto
+    const rapido = esPresupuesto && !!otForm.sinRegistrar;
+    const contacto = rapido ? limpiarContacto(otForm.contacto ?? { nombre: '' }) : undefined;
+    if (rapido ? !contacto?.nombre || !otForm.descripcionProblema : !otForm.vehiculoId || !otForm.clienteId || !otForm.descripcionProblema || kmRequerido) {
+      setFormError(rapido ? 'Completa el nombre y la descripción del problema.' : esPresupuesto
         ? 'Completa vehículo, cliente y descripción del problema.'
         : 'Completa vehículo, cliente, kilometraje y descripción del problema.');
       return;
@@ -283,8 +296,9 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
       numero: nextNum,
       fechaActualizacion: new Date().toISOString(),
       historial: [evento(esPresupuesto ? 'Presupuesto creado' : 'Vehículo recibido en taller')],
-      vehiculoId: otForm.vehiculoId,
-      clienteId: otForm.clienteId,
+      vehiculoId: rapido ? undefined : otForm.vehiculoId,
+      clienteId: rapido ? undefined : otForm.clienteId,
+      ...(contacto ? { contacto } : {}),
       estado: createTipo,
       fechaRecepcion: otForm.fechaRecepcion,
       fechaEstimadaEntrega: otForm.fechaEstimadaEntrega || undefined,
@@ -305,6 +319,11 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
   };
 
   const handleEstadoChange = (ot: OrdenTrabajo, estado: OTEstado) => {
+    // Un presupuesto sin registrar no avanza sin los datos del cliente y del coche (cancelarlo sí se puede).
+    if (pendienteDeRegistrar(ot) && estado !== 'cancelado') {
+      setRegistro({ aprobar: false, recibir: true });
+      return;
+    }
     if (ot.estado === 'presupuesto' && estado === 'recibido') {
       setRecepcionModal({ km: '', fechaEst: '', tecnico: ot.tecnicoAsignado ?? '' });
       return;
@@ -352,9 +371,10 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
   };
 
   // Congela lo que dice ahora el presupuesto de la orden. Sin líneas no hay nada que guardar.
-  const guardarPresupuesto = (ot: OrdenTrabajo, motivo: PresupuestoGuardado['motivo']) => {
+  const guardarPresupuesto = (ot: OrdenTrabajo, motivo: PresupuestoGuardado['motivo'], nuevos?: { cliente?: ClienteNuevo; vehiculo?: VehiculoNuevo }) => {
     if (!onGuardarPresupuesto || ot.lineas.length === 0) return;
-    const contenido = contenidoPresupuesto(ot, clientes.find(c => c.id === ot.clienteId), vehiculos.find(v => v.id === ot.vehiculoId), getEmpresaConfig());
+    // Lo recién registrado aún no está en las listas de este render.
+    const contenido = contenidoPresupuesto(ot, nuevos?.cliente ?? clienteDeOT(ot, clientes), nuevos?.vehiculo ?? vehiculoDeOT(ot, vehiculos), getEmpresaConfig());
     onGuardarPresupuesto({ id: genId('pres'), otId: ot.id, motivo, contenido, total: ot.total, creadoEn: new Date().toISOString() });
   };
 
@@ -380,6 +400,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
 
   // El coche ya está en el taller y el cliente da el visto bueno al presupuesto.
   const handleAprobarPresupuesto = (ot: OrdenTrabajo) => {
+    if (pendienteDeRegistrar(ot)) { setRegistro({ aprobar: true, recibir: false }); return; }
     const updated: OrdenTrabajo = {
       ...ot,
       presupuestoAprobado: true,
@@ -389,6 +410,26 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
     onUpdate(updated);
     setSelected(updated);
     guardarPresupuesto(updated, 'aprobado');
+  };
+
+  // Datos completos de un presupuesto sin registrar: se guardan las fichas, se enlaza la orden y se sigue con lo que se quería hacer.
+  const handleRegistrado = async (ot: OrdenTrabajo, r: Exclude<Registro, { error: string }>): Promise<boolean> => {
+    if (!onRegistrarDatos || !(await onRegistrarDatos({ vehiculo: r.vehiculo, cliente: r.cliente }))) return false;
+    const aprobar = !!registro?.aprobar;
+    const updated: OrdenTrabajo = {
+      ...ot,
+      vehiculoId: r.vehiculoId,
+      clienteId: r.clienteId,
+      ...(aprobar ? { presupuestoAprobado: true } : {}),
+      fechaActualizacion: new Date().toISOString(),
+      historial: [...(ot.historial ?? []), evento('Cliente y vehículo registrados'), ...(aprobar ? [evento('Presupuesto aprobado por el cliente')] : [])],
+    };
+    onUpdate(updated);
+    setSelected(updated);
+    if (aprobar) guardarPresupuesto(updated, 'aprobado', { cliente: r.cliente, vehiculo: r.vehiculo });
+    if (registro?.recibir) setRecepcionModal({ km: '', fechaEst: '', tecnico: updated.tecnicoAsignado ?? '' });
+    setRegistro(null);
+    return true;
   };
 
   const handleNotificarListo = (ot: OrdenTrabajo) => {
@@ -429,8 +470,10 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
 
   const openEdit = (ot: OrdenTrabajo) => {
     setEditForm({
-      vehiculoId: ot.vehiculoId,
-      clienteId: ot.clienteId,
+      vehiculoId: ot.vehiculoId ?? '',
+      clienteId: ot.clienteId ?? '',
+      sinRegistrar: pendienteDeRegistrar(ot),
+      contacto: ot.contacto ?? undefined,
       fechaRecepcion: ot.fechaRecepcion,
       fechaEstimadaEntrega: ot.fechaEstimadaEntrega ?? '',
       kilometrajeEntrada: ot.kilometrajeEntrada,
@@ -451,8 +494,10 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
     const updated: OrdenTrabajo = {
       ...ot,
       fechaActualizacion: new Date().toISOString(),
-      vehiculoId: editForm.vehiculoId,
-      clienteId: editForm.clienteId,
+      vehiculoId: editForm.vehiculoId || undefined,
+      clienteId: editForm.clienteId || undefined,
+      // Sin nombre no se guarda el contacto nuevo: la orden quedaría sin identificar.
+      ...(editForm.sinRegistrar && editForm.contacto?.nombre.trim() ? { contacto: limpiarContacto(editForm.contacto) } : {}),
       fechaRecepcion: editForm.fechaRecepcion,
       fechaEstimadaEntrega: editForm.fechaEstimadaEntrega || undefined,
       kilometrajeEntrada: Number(editForm.kilometrajeEntrada),
@@ -477,14 +522,14 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
     }
   };
 
-  const vehLabel = (id: string) => {
-    const v = vehiculos.find(x => x.id === id);
-    return v ? `${v.marca} ${v.modelo} · ${v.matricula}` : id;
+  const vehLabel = (ot: OrdenTrabajo) => {
+    const v = vehiculoDeOT(ot, vehiculos);
+    return v ? [`${v.marca} ${v.modelo}`.trim(), v.matricula].filter(Boolean).join(' · ') : '—';
   };
-  const cliLabel = (id: string) => {
-    if (id === FLOTA_CLIENTE_ID) return 'Flota propia';
-    const c = clientes.find(x => x.id === id);
-    return c ? `${c.nombre} ${c.apellidos}` : id;
+  const cliLabel = (ot: OrdenTrabajo) => {
+    if (ot.clienteId === FLOTA_CLIENTE_ID) return 'Flota propia';
+    const c = clienteDeOT(ot, clientes);
+    return c ? `${c.nombre} ${c.apellidos}`.trim() : '—';
   };
 
   const totalesSelected = selected ? calcTotals(selected.lineas, selected.ivaPct) : null;
@@ -566,8 +611,8 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {paginacion.items.map(ot => {
-                  const veh = vehiculos.find(v => v.id === ot.vehiculoId);
-                  const cli = clientes.find(c => c.id === ot.clienteId);
+                  const veh = vehiculoDeOT(ot, vehiculos);
+                  const cli = clienteDeOT(ot, clientes);
                   return (
                     <tr
                       key={ot.id}
@@ -576,10 +621,12 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                     >
                       <td className="px-4 py-3 font-mono text-xs font-bold text-blue-700">{ot.numero}</td>
                       <td className="px-4 py-3">
-                        <div className="font-medium text-slate-800">{veh ? `${veh.marca} ${veh.modelo}` : '—'}</div>
+                        <div className="font-medium text-slate-800">{(veh && `${veh.marca} ${veh.modelo}`.trim()) || '—'}</div>
                         <div className="text-[11px] text-slate-400">{veh?.matricula}</div>
                       </td>
-                      <td className="px-4 py-3 text-slate-700">{ot.clienteId === FLOTA_CLIENTE_ID ? 'Flota propia' : cli ? `${cli.nombre} ${cli.apellidos}` : '—'}</td>
+                      <td className="px-4 py-3 text-slate-700">{ot.clienteId === FLOTA_CLIENTE_ID ? 'Flota propia' : cli ? `${cli.nombre} ${cli.apellidos}` : '—'}
+                        {pendienteDeRegistrar(ot) && <span className="ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-700 whitespace-nowrap">Sin registrar</span>}
+                      </td>
                       <td className="px-4 py-3 text-slate-500 text-xs">{ot.fechaRecepcion}</td>
                       <td className="px-4 py-3"><BadgeEstado estado={ot.estado} presupuestoEstado={ot.presupuestoEstado} presupuestoAprobado={ot.presupuestoAprobado} notificacionEnviada={ot.notificacionEnviada} /></td>
                       <td className="px-4 py-3 text-right font-mono font-semibold text-slate-800">
@@ -654,7 +701,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                     <Car size={14} className="text-blue-500 mt-0.5 shrink-0" />
                     <div>
                       <p className="text-[10px] uppercase font-bold text-slate-400 mb-0.5">Vehículo</p>
-                      <p className="text-sm font-semibold text-slate-800">{vehLabel(selected.vehiculoId)}</p>
+                      <p className="text-sm font-semibold text-slate-800">{vehLabel(selected)}</p>
                       {selected.estado !== 'presupuesto' && (
                         <p className="text-xs text-slate-400">{selected.kilometrajeEntrada.toLocaleString()} km entrada
                           {selected.kilometrajeSalida && ` · ${selected.kilometrajeSalida.toLocaleString()} km salida`}
@@ -666,7 +713,10 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                     <User size={14} className="text-blue-500 mt-0.5 shrink-0" />
                     <div>
                       <p className="text-[10px] uppercase font-bold text-slate-400 mb-0.5">Cliente</p>
-                      <p className="text-sm font-semibold text-slate-800">{cliLabel(selected.clienteId)}</p>
+                      <p className="text-sm font-semibold text-slate-800">{cliLabel(selected)}</p>
+                      {pendienteDeRegistrar(selected) && (
+                        <p data-testid="sin-registrar" className="text-xs text-violet-600 font-semibold">Sin registrar{selected.contacto?.telefono ? ` · ${selected.contacto.telefono}` : ''}</p>
+                      )}
                       {selected.tecnicoAsignado && <p className="text-xs text-slate-400">Técnico: {selected.tecnicoAsignado}</p>}
                     </div>
                   </div>
@@ -838,8 +888,8 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                 {/* Bloque: Presupuesto — antes de recibir el coche o con el coche ya en el taller */}
                 {admitePresupuesto(selected) && (() => {
                   const empresa = getEmpresaConfig();
-                  const cli = clientes.find(c => c.id === selected.clienteId);
-                  const veh = vehiculos.find(v => v.id === selected.vehiculoId);
+                  const cli = clienteDeOT(selected, clientes);
+                  const veh = vehiculoDeOT(selected, vehiculos);
                   const situacion = situacionPresupuesto(selected);
                   const enTaller = selected.estado !== 'presupuesto';
                   const sinLineas = selected.lineas.length === 0;
@@ -895,7 +945,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                             <Check size={13} /> Marcar enviado
                           </button>
                         )}
-                        {enTaller && situacion !== 'aprobado' && (
+                        {(enTaller || pendienteDeRegistrar(selected)) && situacion !== 'aprobado' && (
                           <button
                             data-testid="presupuesto-aprobado"
                             onClick={() => handleAprobarPresupuesto(selected)}
@@ -942,9 +992,9 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                   const hayQueGuardar = selected.lineas.length > 0 && (!!selected.presupuestoAprobado || selected.estado === 'listo' || selected.estado === 'entregado');
                   if (versiones.length === 0 && !hayQueGuardar) return null;
                   const empresa = getEmpresaConfig();
-                  const cli = clientes.find(c => c.id === selected.clienteId);
+                  const cli = clienteDeOT(selected, clientes);
                   const puedeEnviar = selected.clienteId !== FLOTA_CLIENTE_ID && selected.estado !== 'cancelado' && selected.lineas.length > 0;
-                  const mensaje = mensajePresupuesto({ cliente: cli, vehiculo: vehiculos.find(v => v.id === selected.vehiculoId), ot: selected, empresa: { nombre: empresa.nombre, telefono: empresa.telefono } });
+                  const mensaje = mensajePresupuesto({ cliente: cli, vehiculo: vehiculoDeOT(selected, vehiculos), ot: selected, empresa: { nombre: empresa.nombre, telefono: empresa.telefono } });
                   return (
                     <SeguimientoPresupuesto
                       ot={selected}
@@ -1079,7 +1129,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                         const currentIdx = ESTADO_FLOW.indexOf(selected.estado);
                         const targetIdx = ESTADO_FLOW.indexOf(e);
                         if (targetIdx <= currentIdx) return false;
-                        return true;
+                        return !pendienteDeRegistrar(selected) || e === 'recibido';
                       }).map(e => (
                         <button
                           key={e}
@@ -1114,6 +1164,9 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
             ancho="max-w-2xl"
           >
               <div className="px-6 py-5 space-y-5">
+                {editForm.sinRegistrar ? (
+                  <ContactoRapidoFields value={editForm.contacto ?? { nombre: '' }} onChange={contacto => setEditForm(f => ({ ...f, contacto }))} />
+                ) : (<>
                 {/* Vehículo */}
                 <div>
                   <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Vehículo *</label>
@@ -1174,6 +1227,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                     );
                   })()}
                 </div>
+                </>)}
 
                 {/* Fecha */}
                 <div>
@@ -1436,6 +1490,24 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                   </button>
                 </div>
 
+                {createTipo === 'presupuesto' && (
+                  <div className="flex gap-1.5" role="group" aria-label="Datos de quien pide el presupuesto">
+                    <button type="button" data-testid="presupuesto-registrado" aria-pressed={!otForm.sinRegistrar}
+                      onClick={() => setOTForm(f => ({ ...f, sinRegistrar: false }))}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${!otForm.sinRegistrar ? 'bg-violet-600 border-violet-600 text-white' : 'bg-white border-slate-200 text-slate-600'}`}>
+                      Cliente registrado
+                    </button>
+                    <button type="button" data-testid="presupuesto-sin-registrar" aria-pressed={!!otForm.sinRegistrar}
+                      onClick={() => setOTForm(f => ({ ...f, sinRegistrar: true, vehiculoId: '', clienteId: '' }))}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${otForm.sinRegistrar ? 'bg-violet-600 border-violet-600 text-white' : 'bg-white border-slate-200 text-slate-600'}`}>
+                      Sin registrar (solo un contacto)
+                    </button>
+                  </div>
+                )}
+
+                {createTipo === 'presupuesto' && otForm.sinRegistrar ? (
+                  <ContactoRapidoFields value={otForm.contacto ?? { nombre: '' }} onChange={contacto => setOTForm(f => ({ ...f, contacto }))} />
+                ) : (<>
                 {/* Vehículo */}
                 <div>
                   <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Vehículo *</label>
@@ -1487,6 +1559,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                     );
                   })()}
                 </div>
+                </>)}
 
                 {/* Dates + km */}
                 {createTipo === 'presupuesto' ? (
@@ -1815,6 +1888,16 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
         )}
       </AnimatePresence>
 
+      {registro && selected?.contacto && (
+        <RegistrarDatosModal
+          contacto={selected.contacto}
+          clientes={clientes}
+          vehiculos={vehiculos}
+          onClose={() => setRegistro(null)}
+          onConfirmar={r => handleRegistrado(selected, r)}
+        />
+      )}
+
       {/* PDF Presupuesto Modal */}
       <AnimatePresence>
         {presupuestoPDF && (() => {
@@ -1824,8 +1907,8 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
             ? { ...presupuestoPDF.ot, ...copia.contenido, kilometrajeSalida: undefined, fechaEntrega: undefined }
             : presupuestoPDF.ot;
           const empresa = copia ? { ...getEmpresaConfig(), ...copia.contenido.empresa } : getEmpresaConfig();
-          const cli = copia ? copia.contenido.cliente : clientes.find(c => c.id === ot.clienteId);
-          const veh = copia ? copia.contenido.vehiculo : vehiculos.find(v => v.id === ot.vehiculoId);
+          const cli = copia ? copia.contenido.cliente : clienteDeOT(ot, clientes);
+          const veh = copia ? copia.contenido.vehiculo : vehiculoDeOT(ot, vehiculos);
           const titulo = esResumen ? 'Resumen de Reparación' : copia ? `Presupuesto v${copia.version}` : 'Presupuesto';
           return (
             <>
@@ -1897,9 +1980,9 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                         {veh ? (
                           <>
                             <p className="font-semibold text-slate-800">{veh.marca} {veh.modelo}</p>
-                            <p className="text-xs text-slate-500">Matrícula: {veh.matricula}</p>
+                            {veh.matricula && <p className="text-xs text-slate-500">Matrícula: {veh.matricula}</p>}
                             {veh.bastidor && <p className="text-xs text-slate-500">Bastidor: {veh.bastidor}</p>}
-                            <p className="text-xs text-slate-500">Km entrada: {ot.kilometrajeEntrada.toLocaleString()} km</p>
+                            {ot.kilometrajeEntrada > 0 && <p className="text-xs text-slate-500">Km entrada: {ot.kilometrajeEntrada.toLocaleString()} km</p>}
                             {ot.kilometrajeSalida && <p className="text-xs text-slate-500">Km salida: {ot.kilometrajeSalida.toLocaleString()} km</p>}
                           </>
                         ) : <p className="text-xs text-slate-400">—</p>}

@@ -69,11 +69,22 @@ export interface LineaOT {
   subtotal: number;
 }
 
+/** Quien pide un presupuesto sin estar registrado: texto libre hasta que lo aprueba. */
+export interface ContactoPresupuesto {
+  nombre: string;
+  telefono?: string;
+  correo?: string;
+  vehiculo?: string;
+  matricula?: string;
+}
+
 export interface OrdenTrabajo {
   id: string;
   numero: string;
-  vehiculoId: string;
-  clienteId: string;
+  /** Vacíos en un presupuesto sin registrar (entonces está `contacto`). */
+  vehiculoId?: string;
+  clienteId?: string;
+  contacto?: ContactoPresupuesto | null;
   estado: OTEstado;
   fechaRecepcion: string;
   fechaEstimadaEntrega?: string;
