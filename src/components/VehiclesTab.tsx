@@ -5,7 +5,7 @@ import CondicionesAlquilerFields from './CondicionesAlquilerFields';
 import { CONDICIONES_POR_DEFECTO, etiquetaTransmision } from '../utils/condicionesAlquiler';
 import { useSeleccion } from '../utils/useSeleccion';
 import { datoDuplicado } from '../utils/vehiculoDuplicado';
-import { Vehiculo, OrdenTrabajo, OTEstado, TarifasAlquiler } from '../types';
+import { Vehiculo, Reserva, Cliente, OrdenTrabajo, OTEstado, TarifasAlquiler } from '../types';
 import { cambiarTarifa, precioConvenio } from '../utils/tarifasAlquiler';
 import { InputPrecio } from './InputPrecio';
 import {
@@ -24,6 +24,8 @@ import CambioAceiteFields from './CambioAceiteFields';
 import { errorCambioAceite, estadoProximoCambio, normalizarAceite } from '../utils/cambioAceite';
 import { ResumenFiltros } from './ChecklistFiltros';
 import type { EstadoFiltros } from '../utils/filtrosAceite';
+import DisponibilidadVehiculo from './DisponibilidadVehiculo';
+import { estaNoDisponible } from '../utils/noDisponible';
 
 interface VehiclesTabProps {
   vehiculos: Vehiculo[];
@@ -31,6 +33,9 @@ interface VehiclesTabProps {
   /** Check list del cambio de aceite de cada orden: { otId: { aire: true, diesel: false } }. */
   filtrosOT?: Record<string, EstadoFiltros>;
   hasAlquileres?: boolean;
+  /** Para avisar de las reservas pendientes al retirar un coche del alquiler. */
+  reservas?: Reserva[];
+  clientes?: Cliente[];
   onAddVehiculo: (vehiculo: Vehiculo) => void;
   onUpdateVehiculo: (vehiculo: Vehiculo) => void;
   onDeleteVehiculo: (id: string) => void;
@@ -59,6 +64,8 @@ export default function VehiclesTab({
   ordenesTrabajo = [],
   filtrosOT = {},
   hasAlquileres = false,
+  reservas = [],
+  clientes = [],
   onAddVehiculo,
   onUpdateVehiculo,
   onDeleteVehiculo
@@ -334,6 +341,7 @@ export default function VehiclesTab({
                           <div className="flex items-center gap-1.5">
                             <span className="font-bold text-slate-800">{veh.marca} {veh.modelo}</span>
                             {veh.esFlotaAlquiler && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-700">Flota 2M</span>}
+                            {estaNoDisponible(veh) && <span data-testid="chip-no-disponible" className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700">No disponible</span>}
                             {veh.transmision === 'automatico' && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-700">Automático</span>}
                           </div>
                           <div className="text-[10px] font-mono text-slate-400">{veh.bastidor}</div>
@@ -397,6 +405,10 @@ export default function VehiclesTab({
                   <X className="w-4 h-4" />
                 </button>
               </div>
+
+              {selectedVehiculo.esFlotaAlquiler && hasAlquileres && (
+                <DisponibilidadVehiculo key={selectedVehiculo.id} vehiculo={selectedVehiculo} reservas={reservas} clientes={clientes} onGuardar={onUpdateVehiculo} />
+              )}
 
               {/* Specs Grid */}
               <div className="grid grid-cols-2 gap-4">

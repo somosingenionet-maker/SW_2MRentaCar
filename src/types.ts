@@ -25,6 +25,9 @@ export interface Vehiculo {
   fechaRegistro: string;
   /** Vehículo propio del taller para alquiler (módulo Rent-a-Car). */
   esFlotaAlquiler?: boolean;
+  /** Coche de la flota retirado del alquiler desde su ficha (avería, uso propio…): no admite reservas nuevas. */
+  noDisponible?: boolean;
+  noDisponibleMotivo?: string | null;
   /** Tarifas de alquiler por temporada. Solo aplica si esFlotaAlquiler=true. */
   tarifasAlquiler?: TarifasAlquiler;
   /** Cambio del vehículo. */

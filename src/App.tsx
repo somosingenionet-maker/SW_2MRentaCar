@@ -950,6 +950,8 @@ export default function App() {
             ordenesTrabajo={ordenesTrabajo}
             filtrosOT={filtrosOT}
             hasAlquileres={hasAlquileres}
+            reservas={reservas}
+            clientes={clientes}
             onAddVehiculo={handleAddVehiculo}
             onUpdateVehiculo={handleUpdateVehiculo}
             onDeleteVehiculo={handleDeleteVehiculo}

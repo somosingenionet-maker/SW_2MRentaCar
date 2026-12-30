@@ -33,6 +33,7 @@ import { puedeCambiarFechas, aplicarCambioFechas, type BorradorFechas } from '..
 import { ampliacionTrasCambio, ajustarBaseAmpliacion } from '../utils/ampliacionReserva';
 import MetodoPagoCampo from './MetodoPagoCampo';
 import TarjetaReserva, { type BorradorTarjeta } from './TarjetaReserva';
+import { estaNoDisponible, textoNoDisponible } from '../utils/noDisponible';
 import { METODOS_PAGO, ESTILO_METODO_PAGO, etiquetaMetodoPago, metodoPagoValido } from '../utils/metodoPago';
 import { aplicarPrecio, importePositivo, importeAlquiler, type ModoPrecio } from '../utils/precioAlquiler';
 import { VistaSemanaDia } from './VistaSemanaDia';
@@ -176,8 +177,9 @@ export default function RentalsTab({
   const handleOpenAdd = () => {
     setSolicitudActiva(null);
     setClienteNuevo(null);
-    setFormVehiculoId(vehiculos[0]?.id || '');
-    setFormFianza(fianzaSugerida(vehiculos[0]));
+    const primero = vehiculos.find(v => v.esFlotaAlquiler && !v.noDisponible);
+    setFormVehiculoId(primero?.id ?? '');
+    setFormFianza(fianzaSugerida(primero));
     // Sin cliente preseleccionado: elegir uno a mano evita dejar la reserva a nombre de otra persona.
     setFormClienteId('');
     setFormFechaInicio(new Date().toISOString().split('T')[0]);
@@ -190,8 +192,8 @@ export default function RentalsTab({
     setFormTemporada('media');
     setFormPrecioFijo('');
     setFormMetodoPago('');
-    setFormTarifa(vehiculos[0]?.tarifasAlquiler?.temporadaMedia ?? 45);
-    setFormSeguro(ofreceSeguro(vehiculos[0]));
+    setFormTarifa(primero?.tarifasAlquiler?.temporadaMedia ?? 45);
+    setFormSeguro(ofreceSeguro(primero));
     setIsAddingOpen(true);
   };
 
@@ -268,6 +270,11 @@ export default function RentalsTab({
       setFormError(errHoras);
       return;
     }
+    const elegido = vehiculos.find(v => v.id === formVehiculoId);
+    if (estaNoDisponible(elegido)) {
+      setFormError(`Este vehículo está marcado como ${textoNoDisponible(elegido!)}. Elige otro o ponlo disponible en su ficha (Vehículos).`);
+      return;
+    }
     setFormError('');
 
     const overlaps = reservasSolapadas(reservas, formVehiculoId, formFechaInicio, formFechaFin);
@@ -341,7 +348,7 @@ export default function RentalsTab({
     const fin = soloFecha(sol.fechaDevolucion) || ini;
     // Primer coche del modelo pedido que esté libre en esas fechas.
     const compatibles = vehiculosCompatibles(sol, vehiculos);
-    const libre = compatibles.find(v => reservasSolapadas(reservas, v.id, ini, fin).length === 0);
+    const libre = compatibles.find(v => !v.noDisponible && reservasSolapadas(reservas, v.id, ini, fin).length === 0);
 
     setSolicitudActiva(sol);
     setClienteNuevo(nuevo);
@@ -438,6 +445,10 @@ export default function RentalsTab({
     if (!selectedReserva || !cambiandoVehiculo?.id) return;
     const nuevo = vehiculos.find(v => v.id === cambiandoVehiculo.id);
     if (!nuevo || nuevo.id === selectedReserva.vehiculoId) return;
+    if (estaNoDisponible(nuevo)) {
+      setCambiandoVehiculo({ ...cambiandoVehiculo, error: `Ese coche está marcado como no disponible${nuevo.noDisponibleMotivo ? ` (${nuevo.noDisponibleMotivo})` : ''}. Elige otro.` });
+      return;
+    }
     const ocupa = reservaQueOcupa(reservas, selectedReserva, nuevo.id);
     if (ocupa) {
       const cli = clientes.find(c => c.id === ocupa.clienteId);
@@ -575,13 +586,13 @@ export default function RentalsTab({
   // se canceló después en la web (el equipo debe decidir si anularlas aquí).
   const compatiblesIds = new Set(solicitudActiva ? vehiculosCompatibles(solicitudActiva, vehiculos).map(v => v.id) : []);
   const opcionesVehiculo = [...vehiculosAlquiler]
-    .sort((a, b) => Number(compatiblesIds.has(b.id)) - Number(compatiblesIds.has(a.id)))
+    .sort((a, b) => Number(!!a.noDisponible) - Number(!!b.noDisponible) || Number(compatiblesIds.has(b.id)) - Number(compatiblesIds.has(a.id)))
     .map(v => {
       const ocupado = !!formFechaInicio && !!formFechaFin && reservasSolapadas(reservas, v.id, formFechaInicio, formFechaFin).length > 0;
       return {
         value: v.id,
         label: `${v.marca} ${v.modelo}`,
-        sublabel: `Matrícula: ${v.matricula}${compatiblesIds.has(v.id) ? ' · Modelo pedido' : ''}${ocupado ? ' · Ocupado en esas fechas' : ''}`,
+        sublabel: `Matrícula: ${v.matricula}${compatiblesIds.has(v.id) ? ' · Modelo pedido' : ''}${v.noDisponible ? ` · ${textoNoDisponible(v)}` : ocupado ? ' · Ocupado en esas fechas' : ''}`,
       };
     });
   const opcionesCliente = [
@@ -722,6 +733,17 @@ export default function RentalsTab({
             </button>
             </div>
           </div>
+
+          {vehiculosAlquiler.some(v => v.noDisponible) && (
+            <div data-testid="flota-no-disponible" className="flex flex-wrap items-center gap-1.5 rounded-xl border border-rose-100 bg-rose-50 px-3 py-2 text-[11px] text-rose-700">
+              <span className="font-bold">No disponibles:</span>
+              {vehiculosAlquiler.filter(v => v.noDisponible).map(v => (
+                <span key={v.id} className="rounded-full border border-rose-200 bg-white px-2 py-0.5 font-semibold">
+                  {v.marca} {v.modelo} · {v.matricula}{v.noDisponibleMotivo ? ` — ${v.noDisponibleMotivo}` : ''}
+                </span>
+              ))}
+            </div>
+          )}
 
           {/* ── Monthly Calendar ── */}
           <div className="border border-slate-100 rounded-xl overflow-hidden">
@@ -1162,6 +1184,15 @@ export default function RentalsTab({
                       </div>
                     </div>
                     {(() => {
+                      const v = vehiculos.find(x => x.id === selectedReserva.vehiculoId);
+                      if (!estaNoDisponible(v) || esHistoricaReserva(selectedReserva, todayIso)) return null;
+                      return (
+                        <p role="alert" data-testid="reserva-no-disponible" className="-mt-1.5 rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700">
+                          Este coche está marcado como {textoNoDisponible(v!).replace('No disponible', 'no disponible')}.{puedeCambiarVehiculo(selectedReserva).ok ? ' Cámbialo antes de la entrega.' : ''}
+                        </p>
+                      );
+                    })()}
+                    {(() => {
                       const puede = puedeCambiarVehiculo(selectedReserva);
                       if (!puede.ok) return selectedReserva.estado === 'cancelada' ? null : (
                         <p data-testid="sin-cambio-vehiculo" className="-mt-1.5 text-[10px] text-slate-400">No se puede cambiar el vehículo. {puede.motivo}</p>
@@ -1180,7 +1211,7 @@ export default function RentalsTab({
                         <CambioVehiculo
                           opciones={vehiculosAlquiler.filter(v => v.id !== selectedReserva.vehiculoId).map(v => ({
                             value: v.id, label: `${v.marca} ${v.modelo}`,
-                            sublabel: `Matrícula: ${v.matricula}${reservaQueOcupa(reservas, selectedReserva, v.id) ? ' · Ocupado en esas fechas' : ''}`,
+                            sublabel: `Matrícula: ${v.matricula}${v.noDisponible ? ` · ${textoNoDisponible(v)}` : reservaQueOcupa(reservas, selectedReserva, v.id) ? ' · Ocupado en esas fechas' : ''}`,
                           }))}
                           valor={cambiandoVehiculo.id}
                           avisos={nuevo ? avisosCambioVehiculo(selectedReserva, nuevo) : []}
