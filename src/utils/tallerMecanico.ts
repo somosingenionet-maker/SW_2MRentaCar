@@ -47,6 +47,23 @@ export interface PaginaMecanico {
   ordenes: OrdenMecanico[];
 }
 
+/** A partir de esta diferencia con los km de entrada se pide revisar el dato antes de guardarlo. */
+const KM_SALTO_AVISO = 1000;
+
+/**
+ * Revisa los km que escribe el mecánico al terminar (admite «120.500»). No pueden ser menos que los de entrada; si son
+ * muchos más, se avisa sin bloquear.
+ */
+export function revisarKmSalida(texto: string, entrada: number | null | undefined): { km: number | null; error: string; aviso: string } {
+  const limpio = texto.trim();
+  if (limpio === '') return { km: null, error: '', aviso: '' };
+  const km = /^(\d+|\d{1,3}([. ]\d{3})+)$/.test(limpio) ? Number(limpio.replace(/[. ]/g, '')) : NaN;
+  const miles = (n: number) => n.toLocaleString('es-ES');
+  if (!Number.isFinite(km) || km <= 0 || km > 2_000_000) return { km: null, error: 'Escribe los kilómetros, sin decimales ni letras.', aviso: '' };
+  if (entrada && km < entrada) return { km: null, error: `Al entrar tenía ${miles(entrada)} km: no puede ser menos. Si ese dato está mal, avisa en el taller.`, aviso: '' };
+  return { km, error: '', aviso: entrada && km - entrada > KM_SALTO_AVISO ? `Son ${miles(km - entrada)} km más que al entrar. Revisa que esté bien.` : '' };
+}
+
 /** Tareas hechas y totales de una orden del mecánico. */
 export function progresoMecanico(o: Pick<OrdenMecanico, 'tareas'>): { hechas: number; total: number } {
   return { hechas: o.tareas.filter(t => t.hecha).length, total: o.tareas.length };

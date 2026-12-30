@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, BellOff, Check, ChevronDown, ChevronUp, Clock, Droplets, Gauge, RefreshCw, Wrench, Package, StickyNote, WifiOff } from 'lucide-react';
 import {
-  ETIQUETA_ESTADO_TALLER, descripcionVehiculo, formatoIngreso, haceCuanto, ordenarParaMecanico, ordenesNuevas, progresoMecanico,
+  ETIQUETA_ESTADO_TALLER, descripcionVehiculo, formatoIngreso, haceCuanto, ordenarParaMecanico, ordenesNuevas, progresoMecanico, revisarKmSalida,
   type OrdenMecanico, type PaginaMecanico,
 } from '../utils/tallerMecanico';
 import { formatDate } from '../utils/dateFormat';
@@ -217,11 +217,10 @@ export default function TallerMecanico({ token }: { token: string }) {
             onAceite={activo => void enviar(`a-${o.id}`, { accion: 'aceite', otId: o.id, activo })}
             onProximo={(fecha, km) => void enviar(`p-${o.id}`, { accion: 'proximo', otId: o.id, fecha, ...(km != null ? { km } : {}) })}
             onEmpezar={() => void enviar(`e-${o.id}`, { accion: 'empezar', otId: o.id })}
-            onListo={() => {
-              const { hechas, total } = progresoMecanico(o);
-              if (hechas < total && confirmarListo !== o.id) { setConfirmarListo(o.id); return; }
-              setConfirmarListo(null);
-              void enviar(`l-${o.id}`, { accion: 'listo', otId: o.id });
+            onListo={async km => {
+              // Primero se abre el paso de los kilómetros; con ellos se marca como listo (si falla, el paso sigue abierto).
+              if (km == null) { setConfirmarListo(o.id); return; }
+              if (await enviar(`l-${o.id}`, { accion: 'listo', otId: o.id, km })) setConfirmarListo(null);
             }}
             onCancelarListo={() => setConfirmarListo(null)}
             onReabrir={() => void enviar(`r-${o.id}`, { accion: 'reabrir', otId: o.id })}
@@ -257,7 +256,8 @@ interface TarjetaProps {
   /** Fecha del próximo cambio de aceite (AAAA-MM-DD): rellena la ficha del vehículo. */
   onProximo?: (fecha: string, km?: number) => void;
   onEmpezar: () => void;
-  onListo: () => void;
+  /** Sin `km` abre el paso para anotarlos; con `km` (los del coche al terminar) lo marca como listo. */
+  onListo: (km?: number) => void;
   onCancelarListo: () => void;
   onReabrir: () => void;
   onNota: (t: string) => void;
@@ -280,6 +280,9 @@ export function Tarjeta({ orden: o, color, ahora, abierta, nueva, ocupado, nota,
   const kmMinimo = (o.kilometraje ?? 0) + 1;
   const kmValido = kmNum === null || (Number.isInteger(kmNum) && kmNum >= kmMinimo && kmNum <= 2_000_000);
   const sinCambios = proximoVisible === (o.proximoCambio ?? '') && kmNum === (o.proximoKm ?? null);
+  // Kilómetros del coche al terminar: se piden al marcarlo como listo.
+  const [kmFinal, setKmFinal] = useState('');
+  const salida = revisarKmSalida(kmFinal, o.kilometraje);
   // Todas las tareas marcadas y el coche aún no está listo: se le recuerda al mecánico el último paso.
   const todoHecho = total > 0 && hechas === total && o.estado !== 'listo';
 
@@ -439,15 +442,24 @@ export function Tarjeta({ orden: o, color, ahora, abierta, nueva, ocupado, nota,
             )}
             {(o.estado === 'en_reparacion' || o.estado === 'recibido') && (
               confirmandoListo ? (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
-                  <p className="text-sm font-semibold text-amber-900">Faltan {total - hechas} {total - hechas === 1 ? 'tarea' : 'tareas'} por marcar. ¿Marcar el coche como listo igualmente?</p>
+                <form data-testid="paso-km" noValidate className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2"
+                  onSubmit={e => { e.preventDefault(); if (salida.km != null && !bloqueado) onListo(salida.km); }}>
+                  {hechas < total && (
+                    <p className="text-sm font-semibold text-amber-900 bg-amber-100 rounded-lg px-3 py-2">{total - hechas === 1 ? 'Falta 1 tarea' : `Faltan ${total - hechas} tareas`} por marcar.</p>
+                  )}
+                  <label htmlFor={`km-final-${o.id}`} className="block text-sm font-bold text-slate-800">¿Cuántos kilómetros tiene ahora?</label>
+                  {!!o.kilometraje && <p className="text-xs text-slate-500">Al entrar tenía {o.kilometraje.toLocaleString('es-ES')} km.</p>}
+                  <input id={`km-final-${o.id}`} data-testid="km-final" type="text" inputMode="numeric" autoComplete="off" autoFocus value={kmFinal} onChange={e => setKmFinal(e.target.value)}
+                    className="w-full min-h-[52px] px-3 border-2 border-slate-200 rounded-xl bg-white text-lg font-mono focus:outline-none focus:border-emerald-500" />
+                  {salida.error && <p data-testid="km-final-error" role="alert" className="text-xs font-semibold text-rose-600">{salida.error}</p>}
+                  {salida.aviso && <p data-testid="km-final-aviso" role="status" className="text-xs font-semibold text-amber-800">{salida.aviso}</p>}
                   <div className="flex gap-2">
                     <button type="button" onClick={onCancelarListo} className="flex-1 py-3 rounded-xl text-sm font-bold border border-slate-300 bg-white cursor-pointer">Volver</button>
-                    <button type="button" onClick={onListo} disabled={bloqueado} className="flex-1 py-3 rounded-xl text-sm font-extrabold text-white bg-emerald-600 disabled:opacity-60 cursor-pointer">Sí, está listo</button>
+                    <button type="submit" data-testid="confirmar-listo" disabled={bloqueado || salida.km == null} className="flex-1 py-3 rounded-xl text-sm font-extrabold text-white bg-emerald-600 disabled:bg-slate-300 cursor-pointer disabled:cursor-not-allowed">Coche listo</button>
                   </div>
-                </div>
+                </form>
               ) : (
-                <button type="button" onClick={onListo} disabled={bloqueado}
+                <button type="button" onClick={() => onListo()} disabled={bloqueado}
                   className={`w-full py-4 rounded-xl text-base font-extrabold text-white bg-emerald-600 active:bg-emerald-700 disabled:opacity-60 cursor-pointer ${todoHecho ? 'ring-4 ring-emerald-300' : o.estado === 'recibido' ? 'opacity-90' : ''}`}>{todoHecho ? 'Todo hecho: marcar como listo' : 'Marcar como listo'}</button>
               )
             )}

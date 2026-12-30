@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { Tarjeta } from './components/TallerMecanico';
-import type { OrdenMecanico } from './utils/tallerMecanico';
+import { revisarKmSalida, type OrdenMecanico } from './utils/tallerMecanico';
 
 const base: OrdenMecanico = {
   id: 'ot1', numero: 'OT-2026-001', estado: 'recibido', recepcion: '2026-10-30', fechaEstimadaEntrega: '2026-11-02', kilometraje: 120500,
@@ -89,10 +89,15 @@ describe('tarjeta del mecánico', () => {
     expect(t).not.toContain('Empezar reparación');
   });
 
-  it('al marcar listo con tareas pendientes pide confirmar y dice cuántas faltan', () => {
-    const t = texto(pinta({ estado: 'en_reparacion' }, { confirmandoListo: true }));
-    expect(t).toContain('Faltan 1 tarea por marcar');
-    expect(t).toContain('Sí, está listo');
+  it('al marcar listo pide los kilómetros de ahora y, si quedan tareas, lo dice', () => {
+    const h = pinta({ estado: 'en_reparacion' }, { confirmandoListo: true });
+    const t = texto(h);
+    expect(t).toContain('¿Cuántos kilómetros tiene ahora?');
+    expect(t).toContain('Al entrar tenía 120.500 km.');
+    expect(t).toContain('Falta 1 tarea por marcar');
+    expect(h).toContain('data-testid="km-final"');
+    // Sin escribirlos no se puede confirmar.
+    expect(h).toMatch(/data-testid="confirmar-listo" disabled=""/);
   });
 
   it('una orden sin tareas lo dice y no enseña barra de avance', () => {
@@ -110,5 +115,25 @@ describe('tarjeta del mecánico', () => {
   it('no enseña precios ni datos del cliente (la función ya no los envía, y la pantalla tampoco los pinta)', () => {
     const t = texto(pinta());
     expect(t).not.toMatch(/€|precio|importe|total|cliente|teléfono|correo/i);
+  });
+});
+
+describe('kilómetros al terminar', () => {
+  it('admite el número con o sin puntos de millar', () => {
+    expect(revisarKmSalida('120600', 120500)).toEqual({ km: 120600, error: '', aviso: '' });
+    expect(revisarKmSalida(' 120.600 ', 120500).km).toBe(120600);
+    expect(revisarKmSalida('120500', 120500).km).toBe(120500);
+    expect(revisarKmSalida('', 120500)).toEqual({ km: null, error: '', aviso: '' });
+  });
+  it('rechaza decimales, letras, cero y menos km que al entrar', () => {
+    for (const t of ['120,5', 'abc', '0', '-3', '1.20', '3000000']) expect(revisarKmSalida(t, null).km).toBeNull();
+    expect(revisarKmSalida('1.20', null).error).toContain('sin decimales');
+    expect(revisarKmSalida('120499', 120500).error).toContain('no puede ser menos');
+  });
+  it('si son muchos más que al entrar avisa pero deja guardar; sin km de entrada no compara', () => {
+    const r = revisarKmSalida('1205000', 120500);
+    expect(r.km).toBe(1205000);
+    expect(r.aviso).toContain('más que al entrar');
+    expect(revisarKmSalida('50', 0)).toEqual({ km: 50, error: '', aviso: '' });
   });
 });

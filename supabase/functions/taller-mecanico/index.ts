@@ -5,7 +5,7 @@
 //   POST {token, accion, otId, ...} → acciones del mecánico sobre SUS órdenes:
 //        tarea (lineaId, hecha, duracion en minutos) · filtro (cambio de aceite: filtro, cambiado) ·
 //        aceite (activo: marca o quita «es un cambio de aceite») · proximo (fecha y km del próximo cambio de aceite) ·
-//        empezar · listo · reabrir · nota (texto).
+//        empezar · listo (km: los que tiene el coche al terminar) · reabrir · nota (texto).
 //
 // Pública a propósito (verify_jwt=false): el mecánico entra desde el móvil sin cuenta. La
 // seguridad está en el token (256 bits aleatorios; en la BD solo está su hash SHA-256, el enlace
@@ -122,8 +122,16 @@ Deno.serve(async (req: Request) => {
           hecho = data === true;
           break;
         }
-        case 'empezar':
+        // Sin km (página abierta con la versión anterior) sigue por el camino de los demás eventos.
         case 'listo':
+          if (b.km != null) {
+            if (!Number.isInteger(b.km) || b.km <= 0 || b.km > 2_000_000) return json({ error: 'cuerpo_invalido' }, 400);
+            const { data, error } = await admin.rpc('taller_ot_listo', { p_ot: otId, p_tecnico: tec.nombre, p_km: b.km });
+            if (error) throw error;
+            hecho = data === true;
+            break;
+          }
+        case 'empezar':
         case 'reabrir':
         case 'nota': {
           const nota = limpia(b.texto, 500);
