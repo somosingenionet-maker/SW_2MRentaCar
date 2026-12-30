@@ -30,6 +30,12 @@ export async function upsertOne<T extends { id: string }>(table: string, item: T
   if (error) throw error;
 }
 
+/** Alta sin actualizar: para registros que no se pueden modificar. */
+export async function insertOne<T extends { id: string }>(table: string, item: T): Promise<void> {
+  const { error } = await supabase.from(table).insert(objToRow(item as unknown as Record<string, unknown>));
+  if (error) throw error;
+}
+
 export async function deleteOne(table: string, id: string): Promise<void> {
   const { error } = await supabase.from(table).delete().eq('id', id);
   if (error) throw error;

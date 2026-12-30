@@ -2,12 +2,12 @@ import React, { lazy, Suspense, useState, useEffect, useMemo, useCallback } from
 import { kilometrajeTrasIngreso } from './utils/kilometraje';
 import { contrastText } from './utils/color';
 import { genId } from './utils/id';
-import { ServicioTaller, Complemento, Vehiculo, Cliente, Reserva, Alerta, NotificacionCliente, InteraccionCliente, AlertaTipo, Usuario, Factura, ModuloId, OrdenTrabajo, Tecnico, Cita, SolicitudReserva, InvitacionCliente } from './types';
+import { ServicioTaller, PresupuestoGuardado, Complemento, Vehiculo, Cliente, Reserva, Alerta, NotificacionCliente, InteraccionCliente, AlertaTipo, Usuario, Factura, ModuloId, OrdenTrabajo, Tecnico, Cita, SolicitudReserva, InvitacionCliente } from './types';
 import { getSessionUsuario, signOut } from './lib/auth';
 import { supabase } from './lib/supabase';
 import LoginScreenReset from './components/ResetPasswordScreen';
 import { fetchVehiculos, upsertVehiculo, deleteVehiculoDb } from './data/vehiculosDb';
-import { fetchAll, upsertOne, deleteOne } from './data/db';
+import { fetchAll, upsertOne, deleteOne, insertOne } from './data/db';
 import { sinClienteFlota } from './utils/flota';
 import { fetchSolicitudes, updateGestionSolicitud } from './data/solicitudesDb';
 import { fetchFirmasVigentes } from './data/contratosFirmadosDb';
@@ -79,6 +79,8 @@ export default function App() {
   const [complementos, setComplementos] = useState<Complemento[]>([]);
   // Catálogo de servicios del taller con precio (mano de obra, cambio de aceite…), editable en Empresa.
   const [servicios, setServicios] = useState<ServicioTaller[]>([]);
+  // Copias fijas de los presupuestos enviados o aprobados (solo se añaden).
+  const [presupuestos, setPresupuestos] = useState<PresupuestoGuardado[]>([]);
   // Orden que Taller debe abrir al entrar (al llegar desde una cita de la Agenda).
   const [otAAbrir, setOtAAbrir] = useState<string | null>(null);
 
@@ -117,6 +119,7 @@ export default function App() {
     fetchTecnicos().then(setTecnicos).catch(log('técnicos'));
     fetchAll<Complemento>('complementos').then(setComplementos).catch(log('complementos'));
     fetchAll<ServicioTaller>('servicios_taller').then(setServicios).catch(log('servicios del taller'));
+    fetchAll<PresupuestoGuardado>('ot_presupuestos').then(setPresupuestos).catch(log('presupuestos guardados'));
     fetchTareasTaller().then(t => { setTareasHechas(t.hechas); setDuracionesTareas(t.duraciones); }).catch(log('tareas de los mecánicos'));
     fetchFiltros().then(setFiltrosOT).catch(log('filtros del cambio de aceite'));
     fetchAll<Cita>('citas').then(setCitas).catch(log('citas'));
@@ -129,7 +132,7 @@ export default function App() {
   useEffect(() => {
     if (!currentUser) {
       setVehiculos([]); setClientes([]); setReservas([]);
-      setAlertas([]); setNotificaciones([]); setFacturas([]); setOrdenesTrabajo([]); setTecnicos([]); setCitas([]); setSolicitudes([]); setInvitaciones([]); setFirmasVigentes({}); setTareasHechas({}); setDuracionesTareas({}); setFiltrosOT({}); setComplementos([]); setServicios([]);
+      setAlertas([]); setNotificaciones([]); setFacturas([]); setOrdenesTrabajo([]); setTecnicos([]); setCitas([]); setSolicitudes([]); setInvitaciones([]); setFirmasVigentes({}); setTareasHechas({}); setDuracionesTareas({}); setFiltrosOT({}); setComplementos([]); setServicios([]); setPresupuestos([]);
       return;
     }
     cargarTodo();
@@ -573,6 +576,13 @@ export default function App() {
     deleteOne('complementos', id).catch(fallo('eliminar el complemento'));
   }, [fallo]);
 
+  const handleGuardarPresupuesto = useCallback((p: PresupuestoGuardado) => {
+    setPresupuestos(prev => [...prev, p]);
+    // La fecha y quién lo guardó los pone la base de datos.
+    insertOne('ot_presupuestos', { id: p.id, otId: p.otId, motivo: p.motivo, contenido: p.contenido, total: p.total })
+      .catch(fallo('guardar la copia del presupuesto'));
+  }, [fallo]);
+
   const handleAddServicio = useCallback((s: ServicioTaller) => {
     setServicios(prev => [...prev, s]);
     upsertOne('servicios_taller', s).catch(fallo('guardar el servicio'));
@@ -943,6 +953,8 @@ export default function App() {
             onFiltro={handleFiltroOT}
             servicios={servicios}
             onAddServicio={handleAddServicio}
+            presupuestosGuardados={presupuestos}
+            onGuardarPresupuesto={handleGuardarPresupuesto}
             abrirId={otAAbrir}
             onAbierta={() => setOtAAbrir(null)}
           />

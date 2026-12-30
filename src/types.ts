@@ -498,3 +498,23 @@ export interface ContratoFirmado {
   anuladoPor?: string | null;
   anuladoMotivo?: string | null;
 }
+
+/** Copia fija de lo que decía el presupuesto de una orden en un momento dado. */
+export interface ContenidoPresupuesto extends Pick<OrdenTrabajo,
+  'numero' | 'clienteId' | 'fechaRecepcion' | 'fechaEstimadaEntrega' | 'kilometrajeEntrada' | 'tecnicoAsignado'
+  | 'descripcionProblema' | 'diagnostico' | 'notas' | 'lineas' | 'subtotal' | 'ivaPct' | 'totalIva' | 'total'> {
+  cliente?: Pick<Cliente, 'nombre' | 'apellidos' | 'nifNiePasaporte' | 'telefono' | 'correo' | 'direccion'>;
+  vehiculo?: Pick<Vehiculo, 'marca' | 'modelo' | 'matricula' | 'bastidor'>;
+  empresa: { nombre: string; ciudad: string; correo: string; telefono: string; web: string; direccionFiscal: string };
+}
+
+export interface PresupuestoGuardado {
+  id: string;
+  otId: string;
+  /** Por qué se guardó: al enviarlo, al aprobarlo o a mano. */
+  motivo: 'enviado' | 'aprobado' | 'copia';
+  contenido: ContenidoPresupuesto;
+  total: number;
+  creadoEn: string;
+  creadoPor?: string;
+}

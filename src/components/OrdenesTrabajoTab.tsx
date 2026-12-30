@@ -12,7 +12,7 @@ import {
   Car, User, Calendar, Gauge, Wrench, Package, AlertCircle, FileText,
   Bell, Printer, Pencil, MessageCircle, Mail, AlertTriangle, Droplets
 } from 'lucide-react';
-import { OrdenTrabajo, OTEstado, LineaOT, LineaOTTipo, Vehiculo, Cliente, EventoOT, Tecnico, ServicioTaller } from '../types';
+import { OrdenTrabajo, OTEstado, LineaOT, LineaOTTipo, Vehiculo, Cliente, EventoOT, Tecnico, ServicioTaller, PresupuestoGuardado } from '../types';
 import { getEmpresaConfig } from '../data/empresaConfig';
 import { FLOTA_CLIENTE_ID } from '../utils/flota';
 import { formatoDuracion, formatoHorasCobradas, horasCobradas, tiempoRegistrado } from '../utils/duracionTarea';
@@ -26,6 +26,8 @@ import type { EstadoFiltros, FiltroId } from '../utils/filtrosAceite';
 import { FILTROS_ACEITE } from '../utils/filtrosAceite';
 import { enlaceWhatsApp, mensajeAvisoMecanico } from '../utils/tallerMecanico';
 import { genId } from '../utils/id';
+import { SeguimientoPresupuesto } from './SeguimientoPresupuesto';
+import { contenidoPresupuesto, versionesPresupuesto, type VersionPresupuesto } from '../utils/presupuestoVersiones';
 import { admitePresupuesto, mensajePresupuesto, situacionPresupuesto } from '../utils/presupuestoOT';
 import { InputPrecio } from './InputPrecio';
 import { fmt2 } from '../utils/moneda';
@@ -50,6 +52,10 @@ interface Props {
   servicios?: ServicioTaller[];
   /** Guarda un servicio nuevo escrito al añadir una línea. */
   onAddServicio?: (s: ServicioTaller) => void;
+  /** Copias fijas de los presupuestos de las órdenes. */
+  presupuestosGuardados?: PresupuestoGuardado[];
+  /** Guarda una copia fija al enviar, aprobar o pedirla a mano. */
+  onGuardarPresupuesto?: (p: PresupuestoGuardado) => void;
   /** Orden que debe abrirse al entrar (por ejemplo, al llegar desde una cita de la Agenda). */
   abrirId?: string | null;
   /** Se llama cuando ya se ha atendido `abrirId`, para que la app lo olvide. */
@@ -148,7 +154,7 @@ function evento(descripcion: string): EventoOT {
   return { fecha: new Date().toISOString(), descripcion };
 }
 
-export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnicos, onAdd, onUpdate, onDelete, tareasHechas = {}, duracionesTareas = {}, filtrosOT = {}, onFiltro, servicios = [], onAddServicio, abrirId, onAbierta }: Props) {
+export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnicos, onAdd, onUpdate, onDelete, tareasHechas = {}, duracionesTareas = {}, filtrosOT = {}, onFiltro, servicios = [], onAddServicio, presupuestosGuardados = [], onGuardarPresupuesto, abrirId, onAbierta }: Props) {
   const [search, setSearch] = useState('');
   const [filterEstado, setFilterEstado] = useState<OTEstado | 'todas'>('todas');
   const [selected, setSelected] = useSeleccion(ordenes);
@@ -168,7 +174,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
   const [formError, setFormError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   // Documento de la orden abierto para imprimir o guardar en PDF: el presupuesto o el resumen de la reparación.
-  const [presupuestoPDF, setPresupuestoPDF] = useState<{ ot: OrdenTrabajo; resumen: boolean } | null>(null);
+  const [presupuestoPDF, setPresupuestoPDF] = useState<{ ot: OrdenTrabajo; resumen: boolean; copia?: VersionPresupuesto } | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState<OTForm>(EMPTY_OT_FORM);
   const [editingLineaId, setEditingLineaId] = useState<string | null>(null);
@@ -338,6 +344,20 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
     onUpdate(updated);
     setSelected(updated);
     setRecepcionModal(null);
+    guardarPresupuesto(updated, 'aprobado');
+  };
+
+  // Congela lo que dice ahora el presupuesto de la orden. Sin líneas no hay nada que guardar.
+  const guardarPresupuesto = (ot: OrdenTrabajo, motivo: PresupuestoGuardado['motivo']) => {
+    if (!onGuardarPresupuesto || ot.lineas.length === 0) return;
+    const contenido = contenidoPresupuesto(ot, clientes.find(c => c.id === ot.clienteId), vehiculos.find(v => v.id === ot.vehiculoId), getEmpresaConfig());
+    onGuardarPresupuesto({ id: genId('pres'), otId: ot.id, motivo, contenido, total: ot.total, creadoEn: new Date().toISOString() });
+  };
+
+  // Presupuesto cambiado después de una copia: se manda o se aprueba el actual, que queda como la versión siguiente.
+  const enviarCambio = (ot: OrdenTrabajo, url: string, por: 'WhatsApp' | 'correo') => {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    handleEnviarPresupuesto(ot, por);
   };
 
   // «por» = cómo se mandó (WhatsApp o correo); sin él, solo se marca como enviado. Reenviar queda anotado como reenvío.
@@ -351,6 +371,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
     };
     onUpdate(updated);
     setSelected(updated);
+    guardarPresupuesto(updated, 'enviado');
   };
 
   // El coche ya está en el taller y el cliente da el visto bueno al presupuesto.
@@ -363,6 +384,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
     };
     onUpdate(updated);
     setSelected(updated);
+    guardarPresupuesto(updated, 'aprobado');
   };
 
   const handleNotificarListo = (ot: OrdenTrabajo) => {
@@ -909,6 +931,28 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                     )}
                   </div>
                 )}
+
+                {/* Seguimiento: el primer presupuesto y los posteriores, tal como se enviaron o aprobaron */}
+                {onGuardarPresupuesto && (() => {
+                  const versiones = versionesPresupuesto(presupuestosGuardados, selected.id);
+                  const hayQueGuardar = selected.lineas.length > 0 && (!!selected.presupuestoAprobado || selected.estado === 'listo' || selected.estado === 'entregado');
+                  if (versiones.length === 0 && !hayQueGuardar) return null;
+                  const empresa = getEmpresaConfig();
+                  const cli = clientes.find(c => c.id === selected.clienteId);
+                  const puedeEnviar = selected.clienteId !== FLOTA_CLIENTE_ID && selected.estado !== 'cancelado' && selected.lineas.length > 0;
+                  const mensaje = mensajePresupuesto({ cliente: cli, vehiculo: vehiculos.find(v => v.id === selected.vehiculoId), ot: selected, empresa: { nombre: empresa.nombre, telefono: empresa.telefono } });
+                  return (
+                    <SeguimientoPresupuesto
+                      ot={selected}
+                      versiones={versiones}
+                      onVer={copia => setPresupuestoPDF({ ot: selected, resumen: false, copia })}
+                      onGuardarCopia={() => guardarPresupuesto(selected, 'copia')}
+                      onAprobar={puedeEnviar ? () => handleAprobarPresupuesto(selected) : undefined}
+                      onWhatsApp={puedeEnviar && cli?.telefono ? () => enviarCambio(selected, enlaceWhatsApp(cli.telefono, mensaje), 'WhatsApp') : undefined}
+                      onCorreo={puedeEnviar && cli?.correo ? () => enviarCambio(selected, `mailto:${cli.correo}?subject=${encodeURIComponent(`Presupuesto ${selected.numero} - ${empresa.nombre}`)}&body=${encodeURIComponent(mensaje)}`, 'correo') : undefined}
+                    />
+                  );
+                })()}
 
                 {/* Bloque: Notificar al cliente cuando está listo */}
                 {selected.estado === 'listo' && selected.clienteId !== FLOTA_CLIENTE_ID && (() => {
@@ -1770,11 +1814,15 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
       {/* PDF Presupuesto Modal */}
       <AnimatePresence>
         {presupuestoPDF && (() => {
-          const { ot, resumen: esResumen } = presupuestoPDF;
-          const empresa = getEmpresaConfig();
-          const cli = clientes.find(c => c.id === ot.clienteId);
-          const veh = vehiculos.find(v => v.id === ot.vehiculoId);
-          const titulo = esResumen ? 'Resumen de Reparación' : 'Presupuesto';
+          const { resumen: esResumen, copia } = presupuestoPDF;
+          // Una copia guardada se imprime con lo que decía entonces (cliente, coche, líneas e importes), no con lo de ahora.
+          const ot: OrdenTrabajo = copia
+            ? { ...presupuestoPDF.ot, ...copia.contenido, kilometrajeSalida: undefined, fechaEntrega: undefined }
+            : presupuestoPDF.ot;
+          const empresa = copia ? { ...getEmpresaConfig(), ...copia.contenido.empresa } : getEmpresaConfig();
+          const cli = copia ? copia.contenido.cliente : clientes.find(c => c.id === ot.clienteId);
+          const veh = copia ? copia.contenido.vehiculo : vehiculos.find(v => v.id === ot.vehiculoId);
+          const titulo = esResumen ? 'Resumen de Reparación' : copia ? `Presupuesto v${copia.version}` : 'Presupuesto';
           return (
             <>
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
@@ -1819,6 +1867,8 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                         <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{titulo}</p>
                         <p className="text-2xl font-black font-mono text-blue-600">{ot.numero}</p>
                         <p className="text-xs text-slate-500 mt-1">Fecha: {ot.fechaRecepcion}</p>
+                        {copia?.aprobadoEn && <p className="text-xs font-semibold text-teal-700">Aprobado: {copia.aprobadoEn.slice(0, 10)}</p>}
+                        {copia && !copia.aprobadoEn && copia.enviadoEn && <p className="text-xs text-slate-500">Enviado: {copia.enviadoEn.slice(0, 10)}</p>}
                         {ot.fechaEstimadaEntrega && !esResumen && !ot.fechaEntrega && (
                           <p className="text-xs text-slate-500">Entrega est.: {ot.fechaEstimadaEntrega}</p>
                         )}
