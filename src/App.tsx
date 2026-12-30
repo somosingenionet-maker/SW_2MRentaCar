@@ -1012,6 +1012,7 @@ export default function App() {
             onUpdateReserva={handleUpdateReserva}
             onConvertirSolicitud={handleConvertirSolicitud}
             onDescartarSolicitud={handleDescartarSolicitud}
+            onUpdateCliente={handleUpdateCliente}
             usuarioNombre={currentUser?.nombre ?? ''}
             complementos={complementos}
             firmasVigentes={firmasVigentes}

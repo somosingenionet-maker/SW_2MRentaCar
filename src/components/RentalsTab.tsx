@@ -32,6 +32,7 @@ import { EditorFechas } from './EditorFechas';
 import { puedeCambiarFechas, aplicarCambioFechas, type BorradorFechas } from '../utils/cambioFechas';
 import { ampliacionTrasCambio, ajustarBaseAmpliacion } from '../utils/ampliacionReserva';
 import MetodoPagoCampo from './MetodoPagoCampo';
+import TarjetaReserva, { type BorradorTarjeta } from './TarjetaReserva';
 import { METODOS_PAGO, ESTILO_METODO_PAGO, etiquetaMetodoPago, metodoPagoValido } from '../utils/metodoPago';
 import { aplicarPrecio, importePositivo, importeAlquiler, type ModoPrecio } from '../utils/precioAlquiler';
 import { VistaSemanaDia } from './VistaSemanaDia';
@@ -65,6 +66,8 @@ interface RentalsTabProps {
   /** Crea la reserva (y el cliente si es nuevo) y marca la solicitud como convertida. Rechaza si algo falla. */
   onConvertirSolicitud: (sol: SolicitudReserva, reserva: Reserva, clienteNuevo: Cliente | null) => Promise<void>;
   onDescartarSolicitud: (sol: SolicitudReserva) => Promise<void>;
+  /** Guarda la ficha del cliente (para anotar su tarjeta desde la reserva). */
+  onUpdateCliente?: (cliente: Cliente) => void;
   /** Nombre de quien trabaja con la app, para firmar entregas y devoluciones. */
   usuarioNombre?: string;
   /** Reservas con el contrato firmado en pantalla → fecha de la firma. */
@@ -88,7 +91,8 @@ export default function RentalsTab({
   onAddReserva,
   onUpdateReserva,
   onConvertirSolicitud,
-  onDescartarSolicitud
+  onDescartarSolicitud,
+  onUpdateCliente
 }: RentalsTabProps) {
   const [selectedReserva, setSelectedReserva] = useSeleccion(reservas);
   const [isAddingOpen, setIsAddingOpen] = useState(false);
@@ -155,8 +159,9 @@ export default function RentalsTab({
 
   const calculateDays = diasAlquiler;
   // La ficha de la reserva (ventana) no se cierra con Escape ni al pulsar fuera si hay otra ventana encima o algo a medio editar.
+  const [editandoTarjeta, setEditandoTarjeta] = useState<BorradorTarjeta | null>(null);
   const hayModalEncima = !!(movimientoModal || viewingContract || confirmAnular.isOpen);
-  const hayEdicionAbierta = !!(editandoFechas || editandoFianza || editandoLugares || editandoComplementos || cambiandoVehiculo || editandoPrecio);
+  const hayEdicionAbierta = !!(editandoFechas || editandoFianza || editandoLugares || editandoComplementos || cambiandoVehiculo || editandoPrecio || editandoTarjeta);
 
   const currentDuration = calculateDays(formFechaInicio, formFechaFin, formHoraInicio, formHoraFin);
   // Condiciones del vehículo elegido: el seguro y la fianza son suyos, no valores fijos.
@@ -378,7 +383,7 @@ export default function RentalsTab({
   };
 
   // Al elegir otra reserva se descarta una edición de horas a medias.
-  useEffect(() => { setEditandoFechas(null); setEditandoFianza(null); setEditandoLugares(null); setAvisoDias(null); setEditandoComplementos(null); setAvisoComplementos(null); setCambiandoVehiculo(null); setAvisoVehiculo(null); setEditandoPrecio(null); setAvisoPrecio(null); }, [selectedReserva?.id]);
+  useEffect(() => { setEditandoFechas(null); setEditandoFianza(null); setEditandoLugares(null); setAvisoDias(null); setEditandoComplementos(null); setAvisoComplementos(null); setCambiandoVehiculo(null); setAvisoVehiculo(null); setEditandoPrecio(null); setAvisoPrecio(null); setEditandoTarjeta(null); }, [selectedReserva?.id]);
 
   const handleGuardarFianza = () => {
     if (!selectedReserva || !editandoFianza) return;
@@ -1203,6 +1208,11 @@ export default function RentalsTab({
                         })()}
                       </div>
                     </div>
+
+                    {onUpdateCliente && (() => {
+                      const c = clientes.find(cli => cli.id === selectedReserva.clienteId);
+                      return c ? <TarjetaReserva key={selectedReserva.id} cliente={c} edicion={editandoTarjeta} onEdicion={setEditandoTarjeta} onGuardar={onUpdateCliente} /> : null;
+                    })()}
 
                     {/* Dates & Times */}
                     <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1.5">
