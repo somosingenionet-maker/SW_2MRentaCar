@@ -15,6 +15,7 @@ import { AnimatePresence } from 'motion/react';
 import ConfirmDialog from './ConfirmDialog';
 import Pagination from './Pagination';
 import { formatDate } from '../utils/dateFormat';
+import { SEGMENTOS_VEHICULOS, vehiculosDelSegmento, type SegmentoVehiculos } from '../utils/segmentoVehiculos';
 import { downloadCsv, slugify } from '../utils/csvExport';
 import { getEmpresaConfig } from '../data/empresaConfig';
 import { genId } from '../utils/id';
@@ -86,9 +87,13 @@ export default function VehiclesTab({
   const [editFormError, setEditFormError] = useState('');
   const [confirmDialog, setConfirmDialog] = useState<{ isOpen: boolean; vehiculoId: string }>({ isOpen: false, vehiculoId: '' });
   // Filter vehicles
+  // Flota propia de 2M o coches de clientes: la lista, las cifras de arriba y el CSV siguen lo elegido.
+  const [segmento, setSegmento] = useState<SegmentoVehiculos>('todos');
+  const delSegmento = useMemo(() => vehiculosDelSegmento(vehiculos, segmento), [vehiculos, segmento]);
+
   const filteredVehiculos = useMemo(() => {
     const term = searchTerm.toLowerCase();
-    return vehiculos
+    return delSegmento
       .filter(veh =>
         veh.marca.toLowerCase().includes(term) ||
         veh.modelo.toLowerCase().includes(term) ||
@@ -96,22 +101,22 @@ export default function VehiclesTab({
         veh.bastidor.toLowerCase().includes(term)
       )
       .sort((a, b) => b.id.localeCompare(a.id));
-  }, [vehiculos, searchTerm]);
+  }, [delSegmento, searchTerm]);
 
-  const paginacion = usePaginacion(filteredVehiculos, 'vehiculos');
+  const paginacion = usePaginacion(filteredVehiculos, 'vehiculos', segmento);
   const pagedVehiculos = paginacion.items;
 
   // Statistics
-  const totalVehiculos = useMemo(() => vehiculos.length, [vehiculos]);
+  const totalVehiculos = delSegmento.length;
   const DIAS_ALERTA = 30;
   const { itvAlerta, seguroAlerta } = useMemo(() => {
     const hoy = new Date();
     const limite = new Date(hoy.getTime() + DIAS_ALERTA * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
     return {
-      itvAlerta: vehiculos.filter(v => !!v.itvVencimiento && v.itvVencimiento <= limite).length,
-      seguroAlerta: vehiculos.filter(v => !!v.seguroVencimiento && v.seguroVencimiento <= limite).length,
+      itvAlerta: delSegmento.filter(v => !!v.itvVencimiento && v.itvVencimiento <= limite).length,
+      seguroAlerta: delSegmento.filter(v => !!v.seguroVencimiento && v.seguroVencimiento <= limite).length,
     };
-  }, [vehiculos]);
+  }, [delSegmento]);
 
   const handleOpenAdd = () => {
     setFormData({
@@ -196,11 +201,11 @@ export default function VehiclesTab({
   };
 
   const handleExportCsv = () => {
-    const headers = ['Marca', 'Modelo', 'Matrícula', 'Bastidor', 'Km', 'ITV Vencimiento', 'Seguro Vencimiento', 'Aseguradora', 'Impuesto Vencimiento', 'Fecha Registro', 'Transmisión', 'Fianza (€)', 'Seguro ampliado (€/día)', 'Último cambio de aceite', 'Km del cambio de aceite', 'Próximo cambio de aceite', 'Km del próximo cambio de aceite'];
-    const rows = vehiculos.map(v => [v.marca, v.modelo, v.matricula, v.bastidor, String(v.kilometraje), v.itvVencimiento ?? '', v.seguroVencimiento ?? '', v.aseguradora ?? '', v.impuestoVencimiento ?? '', v.fechaRegistro,
+    const headers = ['Marca', 'Modelo', 'Matrícula', 'Bastidor', 'Km', 'ITV Vencimiento', 'Seguro Vencimiento', 'Aseguradora', 'Impuesto Vencimiento', 'Fecha Registro', 'Transmisión', 'Fianza (€)', 'Seguro ampliado (€/día)', 'Último cambio de aceite', 'Km del cambio de aceite', 'Próximo cambio de aceite', 'Km del próximo cambio de aceite', 'Propietario'];
+    const rows = delSegmento.map(v => [v.marca, v.modelo, v.matricula, v.bastidor, String(v.kilometraje), v.itvVencimiento ?? '', v.seguroVencimiento ?? '', v.aseguradora ?? '', v.impuestoVencimiento ?? '', v.fechaRegistro,
       v.esFlotaAlquiler ? etiquetaTransmision(v.transmision) : '', v.esFlotaAlquiler && v.fianza ? String(v.fianza) : '', v.seguroAmpliadoDia != null ? String(v.seguroAmpliadoDia) : '',
-      v.aceiteFecha ?? '', v.aceiteKm != null ? String(v.aceiteKm) : '', v.aceiteProximaFecha ?? '', v.aceiteProximoKm != null ? String(v.aceiteProximoKm) : '']);
-    downloadCsv(`${slugify(getEmpresaConfig().nombre)}_flota_${new Date().toISOString().slice(0, 10)}.csv`, [headers, ...rows]);
+      v.aceiteFecha ?? '', v.aceiteKm != null ? String(v.aceiteKm) : '', v.aceiteProximaFecha ?? '', v.aceiteProximoKm != null ? String(v.aceiteProximoKm) : '', v.esFlotaAlquiler ? 'Flota 2M' : 'Cliente']);
+    downloadCsv(`${slugify(getEmpresaConfig().nombre)}_${segmento === 'todos' ? 'vehiculos' : segmento === 'flota' ? 'flota' : 'clientes'}_${new Date().toISOString().slice(0, 10)}.csv`, [headers, ...rows]);
   };
 
   return (
@@ -257,7 +262,7 @@ export default function VehiclesTab({
               <button
                 onClick={handleExportCsv}
                 className="px-3 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium text-sm rounded-xl transition flex items-center gap-1.5 cursor-pointer"
-                title="Exportar flota a CSV"
+                title="Exportar a CSV lo que muestra el filtro"
               >
                 <Download className="w-4 h-4" /> CSV
               </button>
@@ -270,6 +275,15 @@ export default function VehiclesTab({
                 Alta Vehículo
               </button>
             </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por propietario" data-testid="segmento-vehiculos">
+            {SEGMENTOS_VEHICULOS.map(o => (
+              <button key={o.id} type="button" aria-pressed={segmento === o.id} onClick={() => setSegmento(o.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${segmento === o.id ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                {o.etiqueta} <span className={segmento === o.id ? 'opacity-80' : 'text-slate-400'}>({vehiculosDelSegmento(vehiculos, o.id).length})</span>
+              </button>
+            ))}
           </div>
 
           {/* Search bar */}
@@ -303,7 +317,7 @@ export default function VehiclesTab({
                     <td colSpan={4} className="py-10 text-center">
                       <Car className="w-8 h-8 text-slate-200 mx-auto mb-2" />
                       <p className="text-xs font-semibold text-slate-400">
-                        {searchTerm ? 'Ningún vehículo coincide con la búsqueda.' : 'No hay vehículos registrados. Pulse «Alta Vehículo» para empezar.'}
+                        {searchTerm ? 'Ningún vehículo coincide con la búsqueda.' : segmento !== 'todos' && vehiculos.length > 0 ? 'No hay vehículos en este grupo.' : 'No hay vehículos registrados. Pulse «Alta Vehículo» para empezar.'}
                       </p>
                     </td>
                   </tr>
@@ -319,7 +333,7 @@ export default function VehiclesTab({
                         <div>
                           <div className="flex items-center gap-1.5">
                             <span className="font-bold text-slate-800">{veh.marca} {veh.modelo}</span>
-                            {veh.esFlotaAlquiler && hasAlquileres && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-700">Alquiler</span>}
+                            {veh.esFlotaAlquiler && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-700">Flota 2M</span>}
                             {veh.transmision === 'automatico' && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-700">Automático</span>}
                           </div>
                           <div className="text-[10px] font-mono text-slate-400">{veh.bastidor}</div>
@@ -369,7 +383,7 @@ export default function VehiclesTab({
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-blue-600 font-bold uppercase tracking-widest">Ficha Técnica Activa</span>
                     {selectedVehiculo.esFlotaAlquiler && hasAlquileres && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">Alquiler</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">Flota 2M</span>
                     )}
                   </div>
                   <h3 className="text-xl font-extrabold text-slate-800 font-display">{selectedVehiculo.marca} {selectedVehiculo.modelo}</h3>
