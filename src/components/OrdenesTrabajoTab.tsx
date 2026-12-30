@@ -167,7 +167,8 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
   const [newLinea, setNewLinea] = useState<LineaForm>(EMPTY_LINEA);
   const [formError, setFormError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const [presupuestoPDF, setPresupuestoPDF] = useState<OrdenTrabajo | null>(null);
+  // Documento de la orden abierto para imprimir o guardar en PDF: el presupuesto o el resumen de la reparación.
+  const [presupuestoPDF, setPresupuestoPDF] = useState<{ ot: OrdenTrabajo; resumen: boolean } | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState<OTForm>(EMPTY_OT_FORM);
   const [editingLineaId, setEditingLineaId] = useState<string | null>(null);
@@ -840,7 +841,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                       )}
                       <div className="flex flex-wrap gap-2">
                         <button
-                          onClick={() => setPresupuestoPDF(selected)}
+                          onClick={() => setPresupuestoPDF({ ot: selected, resumen: false })}
                           className="flex-1 min-w-[160px] flex items-center justify-center gap-2 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition"
                         >
                           <FileText size={13} /> Ver / Descargar PDF
@@ -884,6 +885,30 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                     </div>
                   );
                 })()}
+
+                {/* El presupuesto se puede descargar siempre, también cuando ya no se envía (listo, entregado, cancelado o flota propia) */}
+                {!admitePresupuesto(selected) && (
+                  <div data-testid="documentos-orden" className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      data-testid="descargar-presupuesto"
+                      onClick={() => setPresupuestoPDF({ ot: selected, resumen: false })}
+                      className="flex-1 min-w-[160px] flex items-center justify-center gap-2 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition"
+                    >
+                      <FileText size={13} /> Presupuesto (PDF)
+                    </button>
+                    {(selected.estado === 'listo' || selected.estado === 'entregado') && (
+                      <button
+                        type="button"
+                        data-testid="descargar-resumen"
+                        onClick={() => setPresupuestoPDF({ ot: selected, resumen: true })}
+                        className="flex-1 min-w-[160px] flex items-center justify-center gap-2 py-2 rounded-lg border border-slate-200 bg-white text-slate-600 text-xs font-semibold hover:bg-slate-50 transition"
+                      >
+                        <FileText size={13} /> Resumen de reparación (PDF)
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Bloque: Notificar al cliente cuando está listo */}
                 {selected.estado === 'listo' && selected.clienteId !== FLOTA_CLIENTE_ID && (() => {
@@ -1745,12 +1770,11 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
       {/* PDF Presupuesto Modal */}
       <AnimatePresence>
         {presupuestoPDF && (() => {
-          const ot = presupuestoPDF;
+          const { ot, resumen: esResumen } = presupuestoPDF;
           const empresa = getEmpresaConfig();
           const cli = clientes.find(c => c.id === ot.clienteId);
           const veh = vehiculos.find(v => v.id === ot.vehiculoId);
-          const esListo = ot.estado === 'listo' || ot.estado === 'entregado';
-          const titulo = esListo ? 'Resumen de Reparación' : 'Presupuesto';
+          const titulo = esResumen ? 'Resumen de Reparación' : 'Presupuesto';
           return (
             <>
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
@@ -1795,10 +1819,10 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                         <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{titulo}</p>
                         <p className="text-2xl font-black font-mono text-blue-600">{ot.numero}</p>
                         <p className="text-xs text-slate-500 mt-1">Fecha: {ot.fechaRecepcion}</p>
-                        {ot.fechaEstimadaEntrega && !esListo && (
+                        {ot.fechaEstimadaEntrega && !esResumen && !ot.fechaEntrega && (
                           <p className="text-xs text-slate-500">Entrega est.: {ot.fechaEstimadaEntrega}</p>
                         )}
-                        {ot.fechaEntrega && (
+                        {ot.fechaEntrega && esResumen && (
                           <p className="text-xs text-slate-500">Entregado: {ot.fechaEntrega}</p>
                         )}
                       </div>
