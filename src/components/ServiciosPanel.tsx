@@ -4,7 +4,7 @@ import { InputPrecio } from './InputPrecio';
 import type { ServicioTaller } from '../types';
 import { genId } from '../utils/id';
 import { fmt2 } from '../utils/moneda';
-import { nombreServicioRepetido, ordenarServicios } from '../utils/serviciosTaller';
+import { nombreServicioRepetido, ordenarServicios, servicioManoDeObra } from '../utils/serviciosTaller';
 
 interface Props {
   servicios: ServicioTaller[];
@@ -21,6 +21,7 @@ export default function ServiciosPanel({ servicios, onAdd, onUpdate, onDelete }:
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [borrar, setBorrar] = useState<string | null>(null);
   const ordenados = ordenarServicios(servicios);
+  const idPrecioHora = servicioManoDeObra(servicios)?.id;
 
   const abrir = (s?: ServicioTaller) => {
     setEditandoId(s?.id ?? null);
@@ -81,7 +82,7 @@ export default function ServiciosPanel({ servicios, onAdd, onUpdate, onDelete }:
             <div key={s.id} data-testid="fila-servicio" className={`flex items-center justify-between gap-2 border rounded-xl px-3 py-2.5 ${s.activo ? 'bg-slate-50 border-slate-100' : 'bg-slate-50/50 border-slate-100 opacity-70'}`}>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-slate-700 truncate">{s.nombre}{!s.activo && <span className="ml-2 text-[10px] font-bold text-slate-400 uppercase">No disponible</span>}</p>
-                <p className="text-xs text-slate-500">{fmt2(s.precio)} €</p>
+                <p className="text-xs text-slate-500">{fmt2(s.precio)} €{s.id === idPrecioHora && <span className="ml-2 text-[10px] font-bold text-blue-600">Precio por hora por defecto</span>}</p>
               </div>
               {borrar === s.id ? (
                 <div className="flex items-center gap-1.5 text-[11px] shrink-0">
@@ -99,7 +100,7 @@ export default function ServiciosPanel({ servicios, onAdd, onUpdate, onDelete }:
           ))}
         </div>
       )}
-      <p className="text-[11px] text-slate-400">Se eligen al añadir una línea de «Mano de obra» a una orden: rellenan la descripción y el precio, que se pueden cambiar. Cambiar o eliminar un servicio no toca las órdenes que ya lo llevan.</p>
+      <p className="text-[11px] text-slate-400">Se eligen al añadir una línea de «Mano de obra» a una orden: rellenan la descripción y el precio, que se pueden cambiar. El precio de «Mano de obra» sale ya puesto en cada línea nueva: edítalo aquí para cambiarlo. Cambiar o eliminar un servicio no toca las órdenes que ya lo llevan.</p>
     </div>
   );
 }

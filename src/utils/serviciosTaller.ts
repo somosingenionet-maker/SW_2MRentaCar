@@ -25,3 +25,23 @@ export function puedeGuardarComoServicio(servicios: ServicioTaller[], linea: { t
   return linea.tipo === 'mano_de_obra' && linea.descripcion.trim() !== '' && linea.precioUnitario !== '' && Number(linea.precioUnitario) >= 0
     && !servicioPorNombre(servicios, linea.descripcion);
 }
+
+/** Precio de la hora de mano de obra si no existe el servicio «Mano de obra». */
+export const PRECIO_MANO_OBRA_DEFECTO = 45;
+
+/** El servicio que fija el precio por defecto de la mano de obra: el sembrado (aunque se renombre) o uno llamado así. */
+export const servicioManoDeObra = (servicios: ServicioTaller[]): ServicioTaller | undefined =>
+  servicios.find(s => s.id === 'serv-mano-de-obra') ?? servicioPorNombre(servicios, 'Mano de obra');
+
+/** El precio que sale ya puesto en una línea nueva de mano de obra; se cambia editando ese servicio en Empresa. */
+export const precioManoDeObra = (servicios: ServicioTaller[]): number => servicioManoDeObra(servicios)?.precio ?? PRECIO_MANO_OBRA_DEFECTO;
+
+/**
+ * Cambia el tipo de una línea nueva. Al pasar a producto se quita el precio de mano de obra puesto por defecto (no el que
+ * se haya escrito a mano); al volver a mano de obra con el precio vacío, se vuelve a poner.
+ */
+export function cambiarTipoLinea<T extends { tipo: string; precioUnitario: number | '' }>(linea: T, tipo: T['tipo'], precioDefecto: number): T {
+  if (tipo === linea.tipo) return linea;
+  if (tipo === 'mano_de_obra') return { ...linea, tipo, precioUnitario: linea.precioUnitario === '' ? precioDefecto : linea.precioUnitario };
+  return { ...linea, tipo, precioUnitario: linea.precioUnitario === precioDefecto ? '' : linea.precioUnitario };
+}

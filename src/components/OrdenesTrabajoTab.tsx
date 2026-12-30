@@ -21,7 +21,7 @@ import { ChecklistFiltros } from './ChecklistFiltros';
 import { SelectorServicio } from './SelectorServicio';
 import SearchableSelect from './SearchableSelect';
 import { opcionesClienteOrden, opcionesVehiculoOrden } from '../utils/opcionesOrden';
-import { puedeGuardarComoServicio } from '../utils/serviciosTaller';
+import { cambiarTipoLinea, precioManoDeObra, puedeGuardarComoServicio } from '../utils/serviciosTaller';
 import type { EstadoFiltros, FiltroId } from '../utils/filtrosAceite';
 import { FILTROS_ACEITE } from '../utils/filtrosAceite';
 import { enlaceWhatsApp, mensajeAvisoMecanico } from '../utils/tallerMecanico';
@@ -185,6 +185,10 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
   const [editOTNewLinea, setEditOTNewLinea] = useState<LineaForm>(EMPTY_LINEA);
   const [recepcionModal, setRecepcionModal] = useState<{ km: number | ''; fechaEst: string; tecnico: string } | null>(null);
 
+  // Una línea nueva es de mano de obra y sale con su precio por hora ya puesto (se puede cambiar en la línea).
+  const precioHora = precioManoDeObra(servicios);
+  const lineaNueva = (): LineaForm => ({ ...EMPTY_LINEA, precioUnitario: precioHora });
+
   const filtered = useMemo(() => {
     const term = search.toLowerCase();
     return ordenes
@@ -208,7 +212,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
     setCreateTipo('presupuesto');
     setOTForm({ ...EMPTY_OT_FORM, fechaRecepcion: new Date().toISOString().split('T')[0] });
     setFormLineas([]);
-    setNewLinea(EMPTY_LINEA);
+    setNewLinea(lineaNueva());
     setFormError('');
     setIsCreating(true);
   };
@@ -230,7 +234,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
     };
     setFormLineas(prev => [...prev, linea]);
     if (!esFlota) guardarComoServicio(newLinea);
-    setNewLinea(EMPTY_LINEA);
+    setNewLinea(lineaNueva());
   };
 
   // Línea de mano de obra escrita a mano con «Guardar en Servicios del taller» marcado: se añade a la lista.
@@ -438,7 +442,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
     });
     setEditOTLineas([...ot.lineas]);
     setEditOTEditingLineaId(null);
-    setEditOTNewLinea(EMPTY_LINEA);
+    setEditOTNewLinea(lineaNueva());
     setIsEditing(true);
   };
 
@@ -1319,7 +1323,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                   <div className="bg-slate-50 rounded-xl p-3 space-y-2 border border-slate-100">
                     <p className="text-[10px] font-bold text-slate-400 uppercase">Añadir línea</p>
                     <div className="grid grid-cols-2 gap-2">
-                      <select value={editOTNewLinea.tipo} onChange={e => setEditOTNewLinea(f => ({ ...f, tipo: e.target.value as LineaOTTipo }))}
+                      <select value={editOTNewLinea.tipo} onChange={e => setEditOTNewLinea(f => cambiarTipoLinea(f, e.target.value as LineaOTTipo, precioHora))}
                         className="px-2 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none bg-white">
                         {(Object.keys(TIPO_META) as LineaOTTipo[]).map(t => <option key={t} value={t}>{TIPO_META[t].label}</option>)}
                       </select>
@@ -1361,7 +1365,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                       };
                       setEditOTLineas(prev => [...prev, linea]);
                       if (!editFormEsFlota) guardarComoServicio(editOTNewLinea);
-                      setEditOTNewLinea(EMPTY_LINEA);
+                      setEditOTNewLinea(lineaNueva());
                     }} className="w-full py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1">
                       <Plus size={11} /> Añadir línea
                     </button>
@@ -1624,7 +1628,7 @@ export default function OrdenesTrabajoTab({ ordenes, vehiculos, clientes, tecnic
                   <div className="bg-slate-50 rounded-xl p-3 space-y-2 border border-slate-100">
                     <p className="text-[10px] font-bold text-slate-400 uppercase">Añadir línea</p>
                     <div className="grid grid-cols-2 gap-2">
-                      <select value={newLinea.tipo} onChange={e => setNewLinea(l => ({ ...l, tipo: e.target.value as LineaOTTipo }))}
+                      <select value={newLinea.tipo} onChange={e => setNewLinea(l => cambiarTipoLinea(l, e.target.value as LineaOTTipo, precioHora))}
                         className="px-2 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none bg-white">
                         {(Object.keys(TIPO_META) as LineaOTTipo[]).map(t => (
                           <option key={t} value={t}>{TIPO_META[t].label}</option>

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { SelectorServicio } from './components/SelectorServicio';
 import ServiciosPanel from './components/ServiciosPanel';
-import { nombreServicioRepetido, ordenarServicios, puedeGuardarComoServicio, servicioPorNombre, serviciosDisponibles } from './utils/serviciosTaller';
+import { cambiarTipoLinea, nombreServicioRepetido, ordenarServicios, precioManoDeObra, puedeGuardarComoServicio, servicioPorNombre, serviciosDisponibles } from './utils/serviciosTaller';
 import type { ServicioTaller } from './types';
 
 const servicios: ServicioTaller[] = [
@@ -38,6 +38,24 @@ describe('servicios del taller: reglas', () => {
   });
 });
 
+describe('precio de mano de obra por defecto', () => {
+  it('es el del servicio «Mano de obra», aunque se haya renombrado el original o esté oculto', () => {
+    expect(precioManoDeObra([{ id: 'x', nombre: 'mano de obra', precio: 50, activo: true, orden: 1 }])).toBe(50);
+    expect(precioManoDeObra([{ id: 'serv-mano-de-obra', nombre: 'Hora de taller', precio: 48, activo: false, orden: 1 }])).toBe(48);
+  });
+  it('si no existe ese servicio, son 45 €', () => {
+    expect(precioManoDeObra([])).toBe(45);
+    expect(precioManoDeObra(servicios.filter(x => x.id !== 's1'))).toBe(45);
+  });
+  it('al pasar a producto se quita el precio por defecto, pero no uno escrito a mano; al volver se repone', () => {
+    const mano = { tipo: 'mano_de_obra', precioUnitario: 45 as number | '' };
+    expect(cambiarTipoLinea(mano, 'producto', 45).precioUnitario).toBe('');
+    expect(cambiarTipoLinea({ ...mano, precioUnitario: 60 }, 'producto', 45).precioUnitario).toBe(60);
+    expect(cambiarTipoLinea({ tipo: 'producto', precioUnitario: '' as number | '' }, 'mano_de_obra', 45).precioUnitario).toBe(45);
+    expect(cambiarTipoLinea({ tipo: 'producto', precioUnitario: 12 as number | '' }, 'mano_de_obra', 45).precioUnitario).toBe(12);
+  });
+});
+
 describe('selector de servicio en la línea de la orden', () => {
   const pinta = (o: Partial<Parameters<typeof SelectorServicio>[0]> = {}) => renderToString(
     <SelectorServicio tipo="mano_de_obra" descripcion="" precioUnitario="" servicios={servicios} esFlota={false} guardar={false} onElegir={nop} onGuardar={nop} {...o} />,
@@ -69,6 +87,7 @@ describe('panel de servicios en Empresa', () => {
     expect(t).toContain('Servicios del taller');
     expect(t).toMatch(/Mano de obra 45,00 €.*Cambio de aceite 120,00 €.*Revisión pre-ITV 80,00 €/);
     expect(t).toContain('Lavado No disponible');
+    expect(t).toMatch(/Mano de obra 45,00 € ?Precio por hora por defecto/);
     expect(t).toContain('Cambiar o eliminar un servicio no toca las órdenes');
   });
 });
